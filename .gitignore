@@ -79,3 +79,12 @@ meeting-recorder/scratch/
 
 # Generated invoices (per-machine artifacts, like memory state)
 invoices/
+docs/tickets
+
+# Ad-hoc debug scripts (one-off, never commit)
+/debug_*.py
+/test_*.py
+
+# Company stamp images (per-machine, scp to VPS like tokens)
+docs/bimstamp.png
+.agent/skills/ticket-invoice/assets/travelelo-stamp.png
