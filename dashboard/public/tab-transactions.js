@@ -266,6 +266,94 @@ const rpSigned = n => {
     }));
   }
 
+  /* ── Overview category filter on phones: a field that opens a searchable sheet ──
+     (desktop keeps the chip strip). `_ovCats` empty = no filter = every category. */
+  const _isPhone = () => !!(window.Mobile && typeof window.Mobile.isPhone === 'function' && window.Mobile.isPhone());
+  const _SVG_SEARCH = '<svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+  const _SVG_DOWN = '<svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+  function _ovCatField() {
+    const all = _categories || [];
+    const sel = new Set((_ovCats || []).map(Number));
+    const picked = all.filter(c => sel.has(Number(c.id)));
+    const n = picked.length;
+    const label = (n === 0 || n === all.length) ? 'All categories' : `${n} of ${all.length} selected`;
+    let chips = '';
+    if (n > 0 && n < all.length) {
+      chips = '<div class="ov-selchips">' + picked.slice(0, 6).map(c =>
+        `<button type="button" class="ov-selchip" data-ovx="${c.id}">${U.esc(c.name)}<span class="x" aria-label="Remove ${U.esc(c.name)}">&times;</span></button>`).join('') +
+        (picked.length > 6 ? `<span class="ov-selchip more">+${picked.length - 6} more</span>` : '') + '</div>';
+    }
+    return `<button type="button" class="ov-catbtn" id="ov-catbtn"><span class="ov-catbtn-l">Categories</span><span class="ov-catbtn-v">${label}</span>${_SVG_DOWN}</button>${chips}`;
+  }
+
+  function _ovCatSheet() {
+    if (!(window.Mobile && window.Mobile.sheet)) return;
+    const sel = new Set((_ovCats || []).map(Number));
+    const rows = _catGroupedForFilter().map(({ group, cats }) =>
+      `<div class="cs-group" data-g="${U.esc(group.toLowerCase())}">
+        <div class="cs-gh"><span>${U.esc(group)}</span><button type="button" data-gall>Select group</button></div>
+        ${cats.map(c => `<label class="cs-row${sel.has(Number(c.id)) ? ' is-on' : ''}" data-name="${U.esc(c.name.toLowerCase())}">
+          <input type="checkbox" value="${c.id}" ${sel.has(Number(c.id)) ? 'checked' : ''}><span>${U.esc(c.name)}</span></label>`).join('')}
+      </div>`).join('');
+    const before = JSON.stringify([...sel].sort((a, b) => a - b));
+    const sheet = window.Mobile.sheet(`
+      <div class="cs-head"><h2>Categories</h2><button type="button" class="m-link" data-done>Done</button></div>
+      <div class="cs-search">${_SVG_SEARCH}<input type="search" id="cs-q" placeholder="Type to search categories" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="cs-clear" id="cs-x" hidden aria-label="Clear search">&times;</button></div>
+      <div class="cs-tools"><button type="button" data-all id="cs-all">Select all</button><button type="button" data-none id="cs-none">Clear</button><span class="cs-count" id="cs-n"></span></div>
+      <div class="cs-list" id="cs-list">${rows}<div class="cs-empty" id="cs-empty" hidden>No category matches.</div></div>`, {
+      full: true,
+      onClose: () => {                         // Done, backdrop tap: apply once, only if it changed
+        const ids = [...root.querySelectorAll('#cs-list input:checked')].map(i => Number(i.value)).sort((a, b) => a - b);
+        if (JSON.stringify(ids) !== before) { _ovCats = ids; refreshView(); }
+      },
+    });
+    const root = sheet.root;
+    const q = root.querySelector('#cs-q');
+    const rowsEl = () => [...root.querySelectorAll('.cs-row')];
+    const visible = () => rowsEl().filter(r => !r.hidden);
+
+    function count() {
+      const n = root.querySelectorAll('#cs-list input:checked').length;
+      root.querySelector('#cs-n').textContent = n ? `${n} selected` : 'No filter (all)';
+    }
+    function filter() {
+      const term = q.value.trim().toLowerCase();
+      root.querySelector('#cs-x').hidden = !term;
+      let any = false;
+      root.querySelectorAll('.cs-group').forEach(g => {
+        const gHit = !!term && g.dataset.g.includes(term);
+        let shown = 0;
+        g.querySelectorAll('.cs-row').forEach(r => {
+          const hit = !term || gHit || r.dataset.name.includes(term);
+          r.hidden = !hit; if (hit) shown++;
+        });
+        g.hidden = shown === 0; if (shown) any = true;
+      });
+      root.querySelector('#cs-empty').hidden = any;
+      root.querySelector('#cs-all').textContent = term ? 'Select shown' : 'Select all';
+      root.querySelector('#cs-none').textContent = term ? 'Clear shown' : 'Clear';
+    }
+    const setRows = (rows, on) => rows.forEach(r => { r.querySelector('input').checked = on; r.classList.toggle('is-on', on); });
+
+    q.addEventListener('input', filter);
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); } });
+    root.addEventListener('change', e => {
+      const r = e.target.closest('.cs-row'); if (!r) return;
+      r.classList.toggle('is-on', e.target.checked); count();
+    });
+    root.addEventListener('click', e => {
+      if (e.target.closest('[data-done]')) return sheet.close();
+      if (e.target.closest('#cs-x')) { q.value = ''; filter(); q.focus(); return; }
+      if (e.target.closest('[data-all]')) { setRows(visible(), true); count(); return; }
+      if (e.target.closest('[data-none]')) { setRows(visible(), false); count(); return; }
+      const g = e.target.closest('[data-gall]');
+      if (g) { setRows([...g.closest('.cs-group').querySelectorAll('.cs-row')].filter(r => !r.hidden), true); count(); }
+    });
+    count();
+    setTimeout(() => q.focus(), 320);
+  }
+
   /* Multi-select category dropdown. Returns HTML string.
      selectedIds: array of selected category id strings.
      onChange: callback(selectedIds: string[]) called when selection changes. */
@@ -1094,12 +1182,12 @@ const rpSigned = n => {
             <label class="ov-toggle"><input type="checkbox" id="ov-transfers" ${_ovTransfers ? 'checked' : ''}> transfers</label>
           </div>
           <div class="ov-filterbar-right">
-            <button class="btn tx-btn-sm" id="ov-all">All</button>
-            <button class="btn tx-btn-sm" id="ov-none">Clear</button>
-            <button class="btn tx-btn-sm" id="ov-reset">Reset</button>
+            ${_isPhone() ? '' : `<button class="btn tx-btn-sm" id="ov-all">All</button>
+            <button class="btn tx-btn-sm" id="ov-none">Clear</button>`}
+            <button class="btn tx-btn-sm" id="ov-reset">${_isPhone() ? 'Reset filters' : 'Reset'}</button>
           </div>
         </div>
-        <div class="ov-cat-strip">${catHtml || '<span class="tx-empty">No categories yet.</span>'}</div>
+        ${_isPhone() ? _ovCatField() : `<div class="ov-cat-strip">${catHtml || '<span class="tx-empty">No categories yet.</span>'}</div>`}
       </div>
       </div>
       <div class="ov-grid">
@@ -1120,6 +1208,14 @@ const rpSigned = n => {
         refreshView();
       });
     });
+
+    // Phone: open the searchable picker / remove a selected category chip
+    el.querySelector('#ov-catbtn')?.addEventListener('click', _ovCatSheet);
+    el.querySelectorAll('[data-ovx]').forEach(b => b.addEventListener('click', () => {
+      const id = Number(b.dataset.ovx);
+      _ovCats = (_ovCats || []).map(Number).filter(x => x !== id);
+      refreshView();
+    }));
 
     // Select all / Clear
     el.querySelector('#ov-all')?.addEventListener('click', () => {

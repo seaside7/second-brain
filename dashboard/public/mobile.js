@@ -36,7 +36,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  let built = false, editing = false, full = false, top, bar, sheetRoot;
+  let built = false, editing = false, full = false, lastTab = null, top, bar, sheetRoot;
 
   /* sections the current user may see (app.js hides the others with display:none) */
   function available() {
@@ -221,10 +221,31 @@
     render();
     closeSheet();
     closeSearch();
-    window.scrollTo(0, 0);
+    const tab = currentTab(available());
+    if (tab !== lastTab) { window.scrollTo(0, 0); lastTab = tab; }   // stay put when only the sub-view changes
+  }
+
+  /* generic bottom sheet other tabs can use: Mobile.sheet(html) -> { root, close } */
+  function sheet(html, opts) {
+    const tall = !!(opts && opts.full);
+    const root = document.createElement('div');
+    root.className = 'm-sheet-root m-gen';
+    root.innerHTML = '<div class="m-backdrop"></div><div class="m-sheet' + (tall ? ' m-sheet--tall' : '') +
+      '" role="dialog" aria-modal="true"><div class="m-grab"></div>' + html + '</div>';
+    document.body.appendChild(root);
+    requestAnimationFrame(() => root.classList.add('is-open'));
+    let closed = false;
+    const close = () => {
+      if (closed) return; closed = true;
+      root.classList.remove('is-open'); setTimeout(() => root.remove(), 260);
+      if (opts && typeof opts.onClose === 'function') opts.onClose();
+    };
+    root.querySelector('.m-backdrop').addEventListener('click', close);
+    return { root, close };
   }
 
   mq.addEventListener('change', sync);
   window.addEventListener('load', sync);
-  window.Mobile = { sync };
+  window.addEventListener('hashchange', sync);   // do not depend on app.js (a cached copy may lack the hook)
+  window.Mobile = { sync, sheet, isPhone: () => mq.matches };
 })();
