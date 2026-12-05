@@ -4470,36 +4470,24 @@ a.home-row-text:hover { color: hsl(var(--h-indigo), 80%, 75%); }
    big type and 56-64px touch targets.
    ═══════════════════════════════════════════ */
 @media (max-width: 700px) {
-  body.ft-on .sidebar, body.ft-on .app-header { display: none !important; }
-  body.ft-on .shell, body.ft-on .content-col { display: block; }
-  body.ft-on .tab-panel.is-active { padding: 0 !important; max-width: none; }
-  body.ft-on main { padding: 0; }
-  body.ft-on { background: #F4F4F6; }
   .ftm-app button, .ftm-sheet button, .ftm-app a { -webkit-tap-highlight-color: transparent; }
   /* the closed side drawer leaves a 60px shadow bleeding in from the right edge on phones */
   .drawer-root:not(.is-open) .drawer { box-shadow: none; visibility: hidden; }
 
-  .ftm-app { min-height: 100vh; min-height: 100dvh; padding-bottom: calc(84px + env(safe-area-inset-bottom)); font-size: 17px; }
+  .ftm-app { font-size: 17px; }
   .ftm-app.ftm-run { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
-  .ftm-body { padding: 4px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .ftm-body { padding: 8px 0 8px; display: flex; flex-direction: column; gap: 14px; }
   .ftm-run .ftm-body { padding: 0; gap: 0; }
   .ftm-ico { width: 24px; height: 24px; flex: none; }
 
-  /* top bar */
-  .ftm-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 6px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
-    background: rgba(244,244,246,.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-  .ftm-top h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
-  .ftm-run .ftm-top, .ftm-run .ftm-nav { display: none; }
   .ftm-back { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-left: -10px; font-size: 34px; line-height: 1; color: var(--accent); text-decoration: none; }
 
-  /* bottom tab bar */
-  .ftm-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.96); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    border-top: 1px solid var(--border); }
-  .ftm-tab { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0; border-radius: 12px; color: var(--text-muted); text-decoration: none; font-size: 11.5px; font-weight: 600; }
-  .ftm-tab .ftm-ico { width: 26px; height: 26px; }
-  .ftm-tab.is-active { color: var(--accent); }
-  .ftm-tab:active { background: var(--bg-soft); }
+  /* section switcher inside Fitness (the app-level bottom bar handles the rest of the app) */
+  .ftm-segs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 4px; background: #E6E6EB; border-radius: 16px; }
+  .ftm-segs a { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 12px; font-size: 14px; font-weight: 700; color: var(--text-secondary); text-decoration: none; }
+  .ftm-segs a.is-on { background: #fff; color: var(--accent); box-shadow: 0 1px 3px rgba(16,24,40,.12); }
+  .ftm-segs--sub { grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
+  .ftm-app.ftm-run .ftm-segs { display: none; }
 
   /* hero */
   .ftm-hero { border-radius: 26px; padding: 22px 20px 20px; color: #fff; background: linear-gradient(145deg, #5E6AD2 0%, #7A5BD0 100%); box-shadow: 0 10px 28px rgba(94,106,210,.32); }
@@ -4620,9 +4608,9 @@ a.home-row-text:hover { color: hsl(var(--h-indigo), 80%, 75%); }
   .ftm-sbtn--nav:disabled { opacity: .3; }
 
   /* rest timer sits above the action bar */
-  body.ft-on .ft-timer { bottom: calc(100px + env(safe-area-inset-bottom)); left: 14px; right: 14px; transform: none; padding: 14px 18px; border-radius: 22px; justify-content: space-between; font-size: 15px; z-index: 50; }
-  body.ft-on .ft-timer-time { font-size: 34px; font-weight: 800; }
-  body.ft-on .ft-timer button { font-size: 15px; padding: 10px 16px; }
+  body.m-on .ft-timer { bottom: calc(100px + env(safe-area-inset-bottom)); left: 14px; right: 14px; transform: none; padding: 14px 18px; border-radius: 22px; justify-content: space-between; font-size: 15px; z-index: 50; }
+  body.m-on .ft-timer-time { font-size: 34px; font-weight: 800; }
+  body.m-on .ft-timer button { font-size: 15px; padding: 10px 16px; }
 
   /* bottom sheets */
   .ftm-sheet-root { position: fixed; inset: 0; z-index: 100; pointer-events: none; }

@@ -1,0 +1,158 @@
+/* ═══════════════════════════════════════════════════════════════════
+   mobile.css - phone app shell. Linked with media="(max-width: 700px)", so it
+   never applies to desktop. Works with mobile.js (top bar, bottom tabs, sheet).
+   Design: light surfaces on a soft grey canvas, 20px card radius, 44-56px
+   touch targets, 16px minimum text, safe-area aware, one accent (indigo).
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root {
+  --m-bar-h: 64px;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --m-canvas: #F2F2F5;
+
+  /* type scale up one step across every tab (they all read these tokens) */
+  --fs-xxs: 12px;
+  --fs-xs: 13px;
+  --fs-sm: 14.5px;
+  --fs-base: 16px;
+  --fs-md: 17.5px;
+  --fs-lg: 22px;
+  --fs-xl: 27px;
+  --fs-hero: 34px;
+  --row-h: 48px;
+  --row-pad: 11px;
+  --radius: 14px;
+  --radius-sm: 12px;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--m-canvas); overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+
+/* ── retire the desktop chrome: sidebar strip and header row (kept in the DOM so
+      their buttons can still be triggered by the new top bar) ── */
+.shell, .content-col { display: block; min-height: 0; background: transparent; }
+.sidebar { display: none !important; }
+.app-header, .app-meta { display: contents; }
+.app-header > *:not(.app-meta), .app-meta > *:not(.quickfind) { display: none !important; }
+
+main { padding-bottom: calc(var(--m-bar-h) + var(--sab) + 20px); }
+body.m-nobar main { padding-bottom: 24px; }
+.tab-panel.is-active { padding: 6px 16px 24px !important; max-width: none; }
+
+/* ── top app bar ── */
+.m-top { position: sticky; top: 0; z-index: 25; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;
+  padding: calc(14px + var(--sat)) 16px 10px; background: rgba(242,242,245,.92);
+  backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+.m-top[hidden] { display: none; }
+.m-top-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.m-top h1 { margin: 0; font-size: 31px; line-height: 1.1; font-weight: 800; letter-spacing: -.025em; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#m-sub { font-size: 13.5px; color: var(--text-muted); font-weight: 500; }
+.m-top-actions { display: flex; gap: 8px; flex: none; }
+.m-act { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #fff; color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(16,24,40,.06), 0 2px 8px rgba(16,24,40,.06); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.m-act[hidden] { display: none; }
+.m-act:active { background: #E8E8EC; }
+.m-act.is-spin .m-ico { animation: m-spin .8s linear; }
+@keyframes m-spin { to { transform: rotate(360deg); } }
+.m-ico { width: 24px; height: 24px; flex: none; }
+
+/* ── search: reuse the header quick-find as a floating field ── */
+.quickfind { display: none !important; }
+body.m-search .quickfind { display: flex !important; position: fixed; z-index: 80; left: 12px; right: 12px; top: calc(10px + var(--sat));
+  height: 54px; margin: 0; padding: 0 16px; gap: 10px; border-radius: 18px; background: #fff; border: 0;
+  box-shadow: 0 10px 40px rgba(16,24,40,.28); }
+body.m-search .quickfind-icon { width: 20px; height: 20px; opacity: .6; }
+body.m-search .quickfind-input { width: 100%; max-width: none; font-size: 17px; }
+body.m-search .quickfind-kbd { display: none; }
+body.m-search::before { content: ''; position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.4); }
+
+/* ── bottom tab bar ── */
+.m-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(var(--m-cols, 5), 1fr);
+  padding: 6px 6px calc(6px + var(--sab)); background: rgba(255,255,255,.95); border-top: 1px solid rgba(0,0,0,.07);
+  backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px); }
+.m-bar[hidden] { display: none; }
+body.m-kb .m-bar { display: none; }
+.m-tab { appearance: none; border: 0; background: none; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: 52px; padding: 4px 0; color: var(--text-muted); text-decoration: none; font-size: 11px; letter-spacing: -.01em; font-weight: 600; cursor: pointer; min-width: 0; }
+.m-tab > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.m-tab-ico { position: relative; width: 58px; height: 32px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; transition: background .18s; }
+.m-tab-ico .m-ico { width: 25px; height: 25px; }
+.m-tab.is-active { color: var(--accent); }
+.m-tab.is-active .m-tab-ico { background: rgba(94,106,210,.14); }
+.m-tab:active .m-tab-ico { background: rgba(94,106,210,.1); }
+.m-dot { position: absolute; top: 3px; right: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--p0); border: 2px solid #fff; }
+
+/* ── "More" bottom sheet ── */
+.m-sheet-root { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.m-sheet-root.is-open { pointer-events: auto; }
+.m-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .22s; }
+.m-sheet-root.is-open .m-backdrop { opacity: 1; }
+.m-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 90vh; max-height: 90dvh; overflow-y: auto; background: #fff; border-radius: 28px 28px 0 0;
+  padding: 10px 18px calc(20px + var(--sab)); transform: translateY(105%); transition: transform .26s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; gap: 14px; }
+.m-sheet-root.is-open .m-sheet { transform: none; }
+.m-grab { width: 44px; height: 5px; border-radius: 3px; background: #D4D4D8; margin: 0 auto; flex: none; }
+.m-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.m-sheet-head h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.015em; }
+.m-link { font: inherit; font-size: 16px; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 10px 4px; cursor: pointer; }
+.m-hint { margin: -6px 0 0; font-size: 14px; color: var(--text-muted); }
+.m-hint.is-warn { color: var(--p1); font-weight: 600; }
+.m-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.m-tile { appearance: none; font: inherit; border: 0; background: var(--bg-soft); border-radius: 22px; padding: 16px 6px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  color: var(--text-primary); text-decoration: none; cursor: pointer; min-height: 104px; }
+.m-tile:active { background: #E4E4E8; }
+.m-tile.is-cur { box-shadow: inset 0 0 0 2px var(--accent); background: #EEF0FB; }
+.m-tile-ico { position: relative; width: 56px; height: 56px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--h); background: color-mix(in srgb, var(--h) 15%, #fff); }
+.m-tile-ico .m-ico { width: 28px; height: 28px; }
+.m-tile-l { font-size: 14px; font-weight: 700; text-align: center; line-height: 1.2; }
+.m-tile .m-dot { top: 2px; right: 2px; }
+.m-pin { position: absolute; right: -6px; top: -6px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #fff; }
+.m-pin .m-ico { width: 14px; height: 14px; stroke-width: 3; }
+.m-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 2px; }
+.m-btn { appearance: none; font: inherit; font-size: 17px; font-weight: 700; min-height: 56px; border-radius: 18px; border: 0; background: var(--bg-soft); color: var(--text-primary);
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; }
+.m-btn--out { background: #FEF2F2; color: var(--p0); }
+.m-btn:active { filter: brightness(.95); }
+
+/* ═══ every tab: app-style surfaces, bigger touch targets ═══ */
+.card { border: 0; border-radius: 20px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 2px 10px rgba(16,24,40,.05); background: #fff; margin-bottom: 12px; }
+.card > summary { padding: 16px; min-height: 58px; }
+.card-body { padding: 4px 16px 16px; }
+.card-title { font-size: var(--fs-md); font-weight: 700; }
+.stat-tile { border: 0; border-radius: 18px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 2px 10px rgba(16,24,40,.05); padding: 16px; }
+.row { padding-top: var(--row-pad); padding-bottom: var(--row-pad); min-height: var(--row-h); }
+.badge { font-size: 12.5px; padding: 3px 10px; }
+.load-error { border-radius: 16px; }
+
+/* inputs: 16px stops iOS zoom-on-focus; 48px tall is easy to hit */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea { font-size: 16px !important; min-height: 48px; border-radius: 14px; }
+textarea { min-height: 96px; }
+.chip, .tx-chip, .tx-btn-primary, .tx-btn-outline, .btn-settings, .rem-add-btn, .prep-link-btn { min-height: 46px; padding-top: 0; padding-bottom: 0; display: inline-flex; align-items: center; border-radius: 14px; }
+.chip, .tx-chip { padding-left: 16px; padding-right: 16px; }
+.rem-row { padding: 12px 0; gap: 12px; }
+.rem-check { width: 34px; height: 34px; font-size: 16px; }
+.rem-edit, .rem-del { width: 40px; height: 40px; opacity: .75; }
+.rem-add-input { min-height: 52px; }
+.rem-add-btn { min-width: 76px; justify-content: center; }
+.table-scroll { margin: 0 -16px; padding: 0 16px; }
+
+/* chat: fill the screen between the top bar and the tab bar */
+.tab-panel.is-active > .chat-page { height: calc(100dvh - 128px - var(--m-bar-h) - var(--sat) - var(--sab)); min-height: 360px; }
+
+/* side drawers become full-width sheets */
+.drawer { width: 100vw !important; border-left: 0; padding-top: var(--sat); }
+.drawer-root:not(.is-open) .drawer { box-shadow: none; visibility: hidden; }
+
+/* toasts float above the tab bar */
+.toast-root { bottom: calc(var(--m-bar-h) + var(--sab) + 14px); left: 12px; right: 12px; transform: none; align-items: stretch; }
+body.m-nobar .toast-root, body.ft-run .toast-root { bottom: calc(14px + var(--sab)); }
+.toast { border-radius: 16px; font-size: 15px; padding: 14px 16px; }
+
+/* fitness workout mode is full-screen: hide the shell chrome */
+body.ft-run .m-top, body.ft-run .m-bar { display: none; }
+body.ft-run .tab-panel.is-active { padding: 0 !important; }
+body.ft-run main { padding-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) { .m-sheet, .m-backdrop, .m-tab-ico { transition: none; } .m-act.is-spin .m-ico { animation: none; } }

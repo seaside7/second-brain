@@ -60,6 +60,7 @@
     const run = !!(w && w.status === 'in_progress');
     const app = el.closest('.ftm-app');
     if (app) app.classList.toggle('ftm-run', run);
+    document.body.classList.toggle('ft-run', run);
     clearInterval(M.tick);
     if (run && M.wid !== w.id) {                       // jump to the first exercise that still needs work
       M.wid = w.id; M.open.clear();

@@ -135,6 +135,7 @@ function applyRoute() {
      accessibility tree, so no extra [hidden] attribute is needed. */
   document.querySelectorAll('.tab-panel')
     .forEach(p => p.classList.toggle('is-active', p.id === `tab-${tab}`));
+  if (window.Mobile) window.Mobile.sync();   // phone shell: title, bottom tabs
   loadActiveTab();
 }
 

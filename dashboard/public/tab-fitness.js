@@ -169,17 +169,18 @@ const FT = (() => {
   const VIEW_TITLE = { today: 'Today', progress: 'Strength', body: 'Body', history: 'History', program: 'Program', reports: 'Reports', settings: 'Settings' };
 
   function mobileShell() {
-    const tabs = [['today', 'Today'], ['progress', 'Strength'], ['body', 'Body'], ['history', 'History'], ['more', 'More']];
-    const active = MORE_VIEWS.includes(state.view) ? 'more' : state.view;
+    const main = [['today', 'Today'], ['progress', 'Strength'], ['body', 'Body'], ['history', 'History'], ['more', 'More']];
+    const inMore = MORE_VIEWS.includes(state.view);
+    const active = inMore ? 'more' : state.view;
+    const sub = inMore ? `<div class="ftm-segs ftm-segs--sub">${MORE_VIEWS.map(v => `<a class="${v === state.view ? 'is-on' : ''}" href="#fitness/${v}">${VIEW_TITLE[v]}</a>`).join('')}</div>` : '';
     return `<div class="ftm-app">
-      <header class="ftm-top"><a class="ftm-back" href="#today" aria-label="Back to Home">‹</a><h1>${esc(VIEW_TITLE[state.view] || 'Fitness')}</h1></header>
-      <div id="ft-body" class="ftm-body"><div class="skeleton"><div class="skeleton-line w-80"></div><div class="skeleton-line"></div><div class="skeleton-line w-60"></div></div></div>
-      <nav class="ftm-nav" aria-label="Fitness sections">${tabs.map(([id, label]) =>
-        `<a class="ftm-tab${id === active ? ' is-active' : ''}" href="${id === 'more' ? '#fitness/' + (MORE_VIEWS.includes(state.view) ? state.view : 'program') : '#fitness/' + id}" data-tab="${id}">${mIcon(id)}<span>${label}</span></a>`).join('')}</nav></div>`;
+      <div class="ftm-segs" role="tablist" aria-label="Fitness sections">${main.map(([id, label]) =>
+        `<a class="${id === active ? 'is-on' : ''}" role="tab" aria-selected="${id === active}" href="#fitness/${id === 'more' ? (inMore ? state.view : 'program') : id}">${label}</a>`).join('')}</div>${sub}
+      <div id="ft-body" class="ftm-body"><div class="skeleton"><div class="skeleton-line w-80"></div><div class="skeleton-line"></div><div class="skeleton-line w-60"></div></div></div></div>`;
   }
 
-  /* hide the app chrome only while Fitness is open on a phone */
-  window.addEventListener('hashchange', () => { if (!/^#fitness/.test(location.hash)) document.body.classList.remove('ft-on'); });
+  /* the full-screen workout mode hides the app shell; always release it when leaving Fitness */
+  window.addEventListener('hashchange', () => { if (!/^#fitness/.test(location.hash)) document.body.classList.remove('ft-run'); });
   mq.addEventListener('change', () => { if (/^#fitness/.test(location.hash)) load(state.view); });
 
   /* ── shell ── */
@@ -188,7 +189,7 @@ const FT = (() => {
     if (!root) return;
     const want = (filter || '').split('/')[0];
     state.view = VIEWS.some(v => v[0] === want) ? want : (state.view || 'today');
-    document.body.classList.toggle('ft-on', isMobile());
+    document.body.classList.remove('ft-run');
     if (isMobile()) {
       root.innerHTML = mobileShell();
       const mbody = $('#ft-body');
