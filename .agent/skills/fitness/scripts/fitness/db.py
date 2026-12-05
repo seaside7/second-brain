@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -27,17 +28,34 @@ def now_wib() -> datetime:
     return datetime.now(WIB).replace(tzinfo=None, microsecond=0)
 
 
+_init_lock = threading.Lock()
+_initialised: set[str] = set()
+
+
 def connect(path: str | Path | None = None) -> sqlite3.Connection:
+    """Open the fitness database.
+
+    First use of a file in this process creates the schema and seed under a lock.
+    The dashboard serves requests on parallel threads and the Fitness tab fires several
+    at once on first load; unlocked, they race on the WAL switch ("database is locked")
+    and could seed the baseline scan twice.
+    """
     p = str(path) if path else str(DB_PATH)
     if p != ':memory:':
         Path(p).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(p, timeout=30, isolation_level='DEFERRED')
     conn.row_factory = sqlite3.Row
-    if p != ':memory:':
-        conn.execute('PRAGMA journal_mode=WAL')
     conn.execute('PRAGMA busy_timeout=5000')
+    if p == ':memory:':
+        ensure_tables(conn)
+    elif p not in _initialised:
+        with _init_lock:
+            if p not in _initialised:
+                if conn.execute('PRAGMA journal_mode').fetchone()[0].lower() != 'wal':
+                    conn.execute('PRAGMA journal_mode=WAL')      # persistent
+                ensure_tables(conn)
+                _initialised.add(p)
     conn.execute('PRAGMA foreign_keys=ON')
-    ensure_tables(conn)
     return conn
 
 

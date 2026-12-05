@@ -173,6 +173,34 @@ class TestRotation(unittest.TestCase):
         self.assertIn('stays pending', out['explanation'])
 
 
+class TestConcurrentFirstUse(unittest.TestCase):
+    """The Fitness tab fires several requests at once on a brand-new database."""
+
+    def test_parallel_first_connections_do_not_fail_or_double_seed(self):
+        import tempfile
+        import threading
+        path = str(Path(tempfile.mkdtemp()) / 'fresh.db')
+        errors, barrier = [], threading.Barrier(8)
+
+        def worker():
+            try:
+                barrier.wait()
+                c = db.connect(path)
+                c.execute('SELECT COUNT(*) FROM exercises').fetchone()
+                c.close()
+            except Exception as exc:     # noqa: BLE001
+                errors.append(repr(exc))
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(errors, [])
+        c = db.connect(path)
+        self.assertEqual(c.execute('SELECT COUNT(*) FROM body_scans WHERE is_baseline=1').fetchone()[0], 1)
+        self.assertEqual(c.execute('SELECT COUNT(*) FROM templates').fetchone()[0], 5)
+        c.close()
+
+
 class TestProgression(unittest.TestCase):
 
     def S(self, w, reps, rir=None, tech=None, pain=0):

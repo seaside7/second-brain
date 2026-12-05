@@ -154,12 +154,48 @@ const FT = (() => {
   }
   const exerciseOptions = (list, sel) => list.map(e => `<option value="${e.id}"${e.id === sel ? ' selected' : ''}>${esc(e.name)} (${esc(e.equipment)})</option>`).join('');
 
+  /* ── mobile detection: phones get a separate app-like layout (tab-fitness-mobile.js) ── */
+  const mq = window.matchMedia('(max-width: 700px)');
+  const isMobile = () => mq.matches;
+  const MORE_VIEWS = ['program', 'reports', 'settings'];
+  const NAV_ICONS = {
+    today: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
+    progress: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    body: '<circle cx="12" cy="5" r="2.2"/><path d="M12 8v6M7.5 10l4.5 1.2 4.5-1.2M9.5 21l2.5-7 2.5 7"/>',
+    history: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  };
+  const mIcon = k => `<svg class="ftm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[k]}</svg>`;
+  const VIEW_TITLE = { today: 'Today', progress: 'Strength', body: 'Body', history: 'History', program: 'Program', reports: 'Reports', settings: 'Settings' };
+
+  function mobileShell() {
+    const tabs = [['today', 'Today'], ['progress', 'Strength'], ['body', 'Body'], ['history', 'History'], ['more', 'More']];
+    const active = MORE_VIEWS.includes(state.view) ? 'more' : state.view;
+    return `<div class="ftm-app">
+      <header class="ftm-top"><a class="ftm-back" href="#today" aria-label="Back to Home">‹</a><h1>${esc(VIEW_TITLE[state.view] || 'Fitness')}</h1></header>
+      <div id="ft-body" class="ftm-body"><div class="skeleton"><div class="skeleton-line w-80"></div><div class="skeleton-line"></div><div class="skeleton-line w-60"></div></div></div>
+      <nav class="ftm-nav" aria-label="Fitness sections">${tabs.map(([id, label]) =>
+        `<a class="ftm-tab${id === active ? ' is-active' : ''}" href="${id === 'more' ? '#fitness/' + (MORE_VIEWS.includes(state.view) ? state.view : 'program') : '#fitness/' + id}" data-tab="${id}">${mIcon(id)}<span>${label}</span></a>`).join('')}</nav></div>`;
+  }
+
+  /* hide the app chrome only while Fitness is open on a phone */
+  window.addEventListener('hashchange', () => { if (!/^#fitness/.test(location.hash)) document.body.classList.remove('ft-on'); });
+  mq.addEventListener('change', () => { if (/^#fitness/.test(location.hash)) load(state.view); });
+
   /* ── shell ── */
   async function load(filter) {
     const root = $('#tab-fitness');
     if (!root) return;
     const want = (filter || '').split('/')[0];
     state.view = VIEWS.some(v => v[0] === want) ? want : (state.view || 'today');
+    document.body.classList.toggle('ft-on', isMobile());
+    if (isMobile()) {
+      root.innerHTML = mobileShell();
+      const mbody = $('#ft-body');
+      try { await (state.views[state.view] || (() => {}))(mbody); }
+      catch (err) { mbody.innerHTML = `<div class="load-error">Could not load Fitness: ${esc(err.message)}</div>`; }
+      return;
+    }
     root.innerHTML = `<div class="ft-wrap">
       <div class="ft-nav" role="tablist">${VIEWS.map(([id, label]) =>
         `<a class="ft-chip${id === state.view ? ' is-active' : ''}" href="#fitness/${id}" role="tab" aria-selected="${id === state.view}">${label}</a>`).join('')}</div>
@@ -266,6 +302,7 @@ const FT = (() => {
     const [d, st] = await Promise.all([api('/api/fitness/today'), state.settings ? Promise.resolve(null) : api('/api/fitness/settings'), getExercises()]);
     if (st) state.settings = st.settings;
     state.today = d;
+    if (isMobile() && FT.mobile) return FT.mobile.renderToday(el, d);
     const M = (state.settings || {}).muscles || {};
     const w = d.workout;
     let html = '';
@@ -469,7 +506,7 @@ const FT = (() => {
   state.views.today = renderToday;
 
   return { api, act, esc, $, $$, n, kg, sgn, dshort, dlong, todayStr, toast, statusBadge, actionBadge, lineChart, state,
-    load, reload, getExercises, exerciseOptions, templatesOptions, ICON, groupSets };
+    load, reload, getExercises, exerciseOptions, templatesOptions, ICON, groupSets, isMobile, startTimer, stopTimer, timerOn, mobile: null };
 })();
 
 window.FT = FT;
