@@ -90,7 +90,7 @@ function canRender(container) {
 }
 
 /* ── Router: #today (default) | #chat | #reminders | #news | #finance | #memory | #invoices ── */
-const TAB_NAMES = ['today', 'chat', 'reminders', 'news', 'finance', 'transactions', 'trading', 'memory', 'invoices', 'coding', 'tasks', 'settings'];
+const TAB_NAMES = ['today', 'chat', 'reminders', 'news', 'finance', 'transactions', 'trading', 'fitness', 'memory', 'invoices', 'coding', 'tasks', 'settings'];
 
 /* Restricted accounts (e.g. a family viewer) only get the tabs the server
    lists in /api/session. The server enforces it; this only hides what is closed. */
@@ -228,13 +228,14 @@ function renderHome() {
   if (!canRender(panel)) return;
   panel.innerHTML =
     skeletonBlock(2) + skeletonBlock(3) + skeletonBlock(3);
-  U.fetchJSON('/api/home')
-    .then(h => {
+  Promise.all([U.fetchJSON('/api/home'), fitnessHomeCard()])
+    .then(([h, fit]) => {
       const el = $id('tab-today');
       if (!el) return;
       App.home = h;
       if (!canRender(el)) return;
       el.innerHTML = [
+        fit,
         topTicketsCard(h),
         topNewsCard(h),
       ].join('\n');
@@ -243,6 +244,36 @@ function renderHome() {
       const el = $id('tab-today');
       if (el) el.innerHTML = `<div class="load-error">Could not load Home: ${U.esc(err.message)}</div>`;
     });
+}
+
+/* Today's workout on Home (personal view only; a failure never blocks Home) */
+async function fitnessHomeCard() {
+  if (PSB_SAMUDERA || PSB_ROLE.restricted) return '';
+  try {
+    const r = await fetch('/api/fitness/today', { credentials: 'same-origin' });
+    if (!r.ok) return '';
+    const d = await r.json();
+    const w = d.workout;
+    const icon = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>';
+    const labels = { scheduled: 'Scheduled', in_progress: 'In Progress', completed: 'Completed', partial: 'Partially Completed', skipped: 'Skipped', rest_day: 'Rest Day' };
+    let line, cta = 'Open';
+    if (!w) {
+      line = `<b>Rest day</b><span class="ft-sub">${U.esc(d.is_training_day ? 'No workout planned' : 'Weekend rest')} · next up: ${U.esc(d.next_name)}</span>`;
+    } else {
+      const bits = [labels[w.status] || w.status];
+      if (['scheduled', 'in_progress'].includes(w.status) && w.scheduled_time) bits.push(`${U.esc(w.scheduled_time)} (${U.esc(d.window)})`);
+      if (w.duration_min) bits.push(`${Math.round(w.duration_min)} min`);
+      if (d.recovery) bits.push('recovery check');
+      line = `<b>${U.esc(w.name || 'Rest Day')}</b><span class="ft-sub">${bits.join(' · ')}</span>`;
+      cta = w.status === 'scheduled' ? 'Start workout' : w.status === 'in_progress' ? 'Continue workout' : 'Open';
+    }
+    return Comp.card({
+      key: 'home-fitness', icon, title: 'Workout today',
+      count: w ? (labels[w.status] || '') : 'Rest',
+      open: true,
+      body: `<div class="ft-home-row"><div>${line}</div><a class="ft-btn ft-btn--primary" href="#fitness">${cta}</a></div>`,
+    });
+  } catch (_) { return ''; }
 }
 
 function homeWhen(iso) {
@@ -317,7 +348,7 @@ function topNewsCard(h) {
 /* The /samudera office-safe view hides personal-finance surfaces:
    reminders + finance. Memory stays visible on both views — ONE shared
    brain; only scope=private entries stay personal-only. */
-const SAMUDERA_HIDDEN_TABS = ['reminders', 'finance', 'transactions', 'trading', 'invoices'];
+const SAMUDERA_HIDDEN_TABS = ['reminders', 'finance', 'transactions', 'trading', 'fitness', 'invoices'];
 
 function applySamuderaMode() {
   const hidden = new Set(SAMUDERA_HIDDEN_TABS);

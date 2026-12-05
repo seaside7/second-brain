@@ -21,6 +21,8 @@ Rules that hold across all menus:
 | Transactions | [transactions.md](transactions.md) | Complete (2026-10-01) | `.agent/skills/transactions/SKILL.md`, `personal-finance`, `.agent/workspaces/personal/state/transactions.db`, finance.json |
 | News | [news.md](news.md) | Skeleton | `.agent/skills/news-intelligence/SKILL.md`, `journal/news_briefings/` |
 | Trading | [trading.md](trading.md) | Skeleton w/ seed change log | trading-brain `STRATEGY.md`/`DEPLOYMENT.md`/`BACKTEST_LOG.md`, `journal/trading/recaps/` |
+| Fitness | [fitness.md](fitness.md) | Complete (2026-12-05) | `.agent/skills/fitness/SKILL.md`, `.agent/workspaces/personal/state/fitness.db` |
+| Reminders | [reminders.md](reminders.md) | Complete (2026-12-05) | `.agent/scripts/reminder_engine.py` |
 | Chat / AI Circle | [chat.md](chat.md) | Skeleton | `journal/state/chats.json` |
 | Coding / tasks | - | Not created yet | `dashboard/coding_agent.py`, `tasks_agent.py`, `journal/dev_reports/` |
 | Meetings | - | Not created yet | `journal/meetings/`, `journal/state/meeting_decisions.json` |

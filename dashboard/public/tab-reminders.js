@@ -44,12 +44,13 @@ window.Reminders = (() => {
     const checkIcon = r.done ? '↺' : '✓';
     const checkTitle = r.done ? 'Reopen' : 'Mark done';
     return `
-      <div class="rem-row${doneCls}${overCls}" data-id="${U.esc(r.id)}">
+      <div class="rem-row${doneCls}${overCls}" data-id="${U.esc(r.id)}" data-text="${U.esc(r.text)}" data-due="${U.esc(r.due || '')}">
         <button class="rem-check" data-act="${r.done ? 'reopen' : 'close'}" title="${checkTitle}">${checkIcon}</button>
         <div class="rem-body">
           <div class="rem-text">${U.esc(r.text)}</div>
           <div class="rem-meta"><span class="rem-due">${Comp.ic('calendar')} ${fmtDue(r.due)}</span></div>
         </div>
+        <button class="rem-edit" data-act="edit" title="Edit" aria-label="Edit reminder">${Comp.ic('edit')}</button>
         <button class="rem-del" data-act="delete" title="Delete" aria-label="Delete reminder">${Comp.ic('close')}</button>
       </div>`;
   }
@@ -120,6 +121,51 @@ window.Reminders = (() => {
     });
   }
 
+  /* ── inline editor: text + due (datetime-local, empty = no date) ── */
+  function openEditor(rowEl) {
+    if (rowEl.querySelector('.rem-editform')) return;
+    const body = rowEl.querySelector('.rem-body');
+    const due = (rowEl.dataset.due || '').slice(0, 16);   // YYYY-MM-DDTHH:MM
+    rowEl._orig = body.innerHTML;
+    body.innerHTML = `
+      <div class="rem-editform">
+        <input type="text" class="rem-edit-text" value="${U.esc(rowEl.dataset.text || '')}" aria-label="Reminder text" autocomplete="off">
+        <div class="rem-edit-row">
+          <input type="datetime-local" class="rem-edit-due" value="${U.esc(due)}" aria-label="Due date and time">
+          <button type="button" class="rem-edit-btn" data-act="edit-clear">No date</button>
+          <button type="button" class="rem-edit-btn rem-edit-btn--save" data-act="edit-save">Save</button>
+          <button type="button" class="rem-edit-btn" data-act="edit-cancel">Cancel</button>
+        </div>
+      </div>`;
+    const t = body.querySelector('.rem-edit-text');
+    t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  }
+
+  async function saveEdit(rowEl, btn) {
+    const text = rowEl.querySelector('.rem-edit-text').value.trim();
+    if (!text) { Comp.toast('Reminder text cannot be empty', false); return; }
+    const due = rowEl.querySelector('.rem-edit-due').value;      // '' clears the date
+    btn.disabled = true;
+    try {
+      await api('edit', { id: rowEl.dataset.id, text, due });
+      invalidate();
+      Comp.toast('Reminder updated', true);
+      await load();
+      if (App.activeTab === 'today') ensureReminders(true);
+    } catch (err) {
+      btn.disabled = false;
+      Comp.toast(`Failed: ${err.message}`, false);
+    }
+  }
+
+  document.addEventListener('keydown', e => {
+    const f = e.target.closest && e.target.closest('.rem-editform');
+    if (!f) return;
+    const rowEl = f.closest('.rem-row');
+    if (e.key === 'Enter') { e.preventDefault(); saveEdit(rowEl, f.querySelector('[data-act="edit-save"]')); }
+    if (e.key === 'Escape') { rowEl.querySelector('.rem-body').innerHTML = rowEl._orig; }
+  });
+
   /* ── actions (event delegation, both tabs + today card) ── */
   document.addEventListener('click', async e => {
     const btn = e.target.closest('[data-act]');
@@ -128,6 +174,10 @@ window.Reminders = (() => {
     const rowEl = btn.closest('.rem-row');
     const id = rowEl.dataset.id;
     const act = btn.dataset.act;
+    if (act === 'edit') return openEditor(rowEl);
+    if (act === 'edit-cancel') { rowEl.querySelector('.rem-body').innerHTML = rowEl._orig; return; }
+    if (act === 'edit-clear') { rowEl.querySelector('.rem-edit-due').value = ''; return; }
+    if (act === 'edit-save') return saveEdit(rowEl, btn);
     btn.disabled = true;
     try {
       await api(act, { id });

@@ -278,6 +278,32 @@ def set_done(rid, done):
     raise KeyError(rid)
 
 
+def update(rid, text=None, due=None, clear_due=False):
+    """Edit a reminder in place (id, created time and done state are kept).
+    `text`: new text (cannot be empty). `due`: new 'YYYY-MM-DDTHH:MM' (validated).
+    `clear_due=True` removes the date. Fields left as None are unchanged."""
+    data = _load()
+    for r in data['reminders']:
+        if r['id'] != rid:
+            continue
+        if text is not None:
+            text = text.strip()
+            if not text:
+                raise ValueError('text cannot be empty')
+            r['text'] = text
+        if clear_due:
+            r['due'] = None
+        elif due is not None:
+            try:
+                r['due'] = fmt(datetime.fromisoformat(due))
+            except ValueError:
+                raise ValueError(f'invalid due date: {due!r} (expected YYYY-MM-DDTHH:MM)')
+        r['edited_wib'] = datetime.now(WIB).isoformat(timespec='seconds')
+        _save(data)
+        return r
+    raise KeyError(rid)
+
+
 def delete(rid):
     data = _load()
     before = len(data['reminders'])
@@ -303,6 +329,12 @@ def main():
     l.add_argument('--scope', default='all',
                    choices=['today', 'upcoming', 'overdue', 'done', 'all'])
 
+    e = sub.add_parser('edit')
+    e.add_argument('--id', required=True)
+    e.add_argument('--text', default=None)
+    e.add_argument('--due', default=None)
+    e.add_argument('--clear-due', action='store_true')
+
     for name in ('close', 'reopen', 'delete'):
         s = sub.add_parser(name)
         s.add_argument('--id', required=True)
@@ -312,6 +344,12 @@ def main():
         result = add(args.text, due=args.due, source=args.source)
     elif args.cmd == 'list':
         result = {'scope': args.scope, 'reminders': list_reminders(args.scope)}
+    elif args.cmd == 'edit':
+        try:
+            result = update(args.id, text=args.text, due=args.due, clear_due=args.clear_due)
+        except (KeyError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
     elif args.cmd == 'close':
         result = set_done(args.id, True)
     elif args.cmd == 'reopen':

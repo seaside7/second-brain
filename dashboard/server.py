@@ -68,6 +68,7 @@ import workspace_resolver as ws_resolver  # noqa: E402
 import coding_agent  # noqa: E402
 import transactions_api  # noqa: E402
 import trading_api  # noqa: E402
+import fitness_api  # noqa: E402
 # Tasks: Trello "assigned to you" cards harvested from Gmail (no direct Trello
 # API connection yet). Manual refresh only. All /api/tasks* traffic delegated here.
 import tasks_agent  # noqa: E402
@@ -3726,6 +3727,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             transactions_api.route_get(self)
         elif self.path.startswith('/api/trading'):
             trading_api.route_get(self)
+        elif self.path.startswith('/api/fitness'):
+            fitness_api.route_get(self)
         elif self.path.split('?')[0] == '/api/invoices':
             self._handle_get_invoices()
         elif self.path.split('?')[0] == '/api/invoice/file':
@@ -3881,6 +3884,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self._handle_post_reminders('reopen')
         elif self.path == '/api/reminders/delete':
             self._handle_post_reminders('delete')
+        elif self.path == '/api/reminders/edit':
+            self._handle_post_reminders('edit')
         elif self.path.split('?')[0] == '/api/invoice/generate':
             self._handle_post_invoice_generate()
         elif self.path.startswith('/api/transactions'):
@@ -3893,6 +3898,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 trading_api.route_post(self)
             except Exception as e:
                 self._send_json(500, json.dumps({'error': f'trading route failed: {e}'}))
+        elif self.path.startswith('/api/fitness'):
+            try:
+                fitness_api.route_post(self)
+            except Exception as e:
+                self._send_json(500, json.dumps({'error': f'fitness route failed: {e}'}))
         elif self.path == '/api/coding/jobs' or \
                 self.path.startswith('/api/coding/jobs/') or \
                 self.path.startswith('/api/coding/repos/'):
@@ -8132,8 +8142,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self._send_json(500, json.dumps({'error': 'reminders failed', 'details': str(e)}))
 
     def _handle_post_reminders(self, action):
-        """POST /api/reminders/{add|close|reopen|delete}. add: {text, due?};
-            others: {id}."""
+        """POST /api/reminders/{add|edit|close|reopen|delete}. add: {text, due?};
+            edit: {id, text?, due?} (due '' clears the date); others: {id}."""
         try:
             length = int(self.headers.get('Content-Length', 0))
             body = json.loads(self.rfile.read(length).decode('utf-8')) if length else {}
@@ -8156,6 +8166,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, json.dumps({'error': 'id is required'}))
                 return
             cmd += ['--id', rid]
+            if action == 'edit':
+                if 'text' in body:
+                    text = (body.get('text') or '').strip()
+                    if not text:
+                        self._send_json(400, json.dumps({'error': 'text cannot be empty'}))
+                        return
+                    cmd += ['--text', text]
+                if 'due' in body:
+                    due = (body.get('due') or '').strip()
+                    cmd += ['--due', due] if due else ['--clear-due']
         code, out, err = self._run_script(REMINDER_ENGINE, cmd, timeout=20)
         if code != 0:
             self._send_json(400, json.dumps({'error': action + ' failed', 'details': (err or out)[:300]}))
