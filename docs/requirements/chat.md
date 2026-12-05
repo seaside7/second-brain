@@ -21,4 +21,4 @@ Fill in per `_template.md`. Related runtime: `journal/state/chats.json`, news ch
 - TODO: fill.
 
 ## 7. Change Requests
-- Empty - nothing recorded yet.
+- `2026-12-05 | Remove the Chat menu, I do not need it anymore, just hide for now | decision: hidden (not deleted) via HIDDEN_TABS in app.js: sidebar tab, header Ask button (it only opened Chat), mobile bottom bar / launcher, and the #chat URL all disappear; code and data are untouched. Mobile default bottom tabs became Home, Reminders, Transactions, Fitness | changed: dashboard/public/{app.js,mobile.js,index.html}`

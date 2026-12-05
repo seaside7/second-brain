@@ -15,7 +15,7 @@
 
   const mq = window.matchMedia('(max-width: 700px)');
   const PIN_KEY = 'psb.m.pins';
-  const DEFAULT_PINS = ['today', 'chat', 'transactions', 'fitness'];
+  const DEFAULT_PINS = ['today', 'reminders', 'transactions', 'fitness'];
   const MAX_PINS = 4;
   /* categorical hue per section for the launcher tiles (--cat-1..8) */
   const HUE = { today: 1, chat: 2, reminders: 3, news: 4, finance: 5, transactions: 6, trading: 7, fitness: 2,

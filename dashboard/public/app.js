@@ -90,7 +90,19 @@ function canRender(container) {
 }
 
 /* ── Router: #today (default) | #chat | #reminders | #news | #finance | #memory | #invoices ── */
-const TAB_NAMES = ['today', 'chat', 'reminders', 'news', 'finance', 'transactions', 'trading', 'fitness', 'memory', 'invoices', 'coding', 'tasks', 'settings'];
+/* Tabs switched off for now: hidden from every menu and unreachable by URL, but their code is kept.
+   To bring one back, remove it from this list. 'chat' also hides the header Ask button (it only opens Chat). */
+const HIDDEN_TABS = ['chat'];
+const TAB_NAMES = ['today', 'chat', 'reminders', 'news', 'finance', 'transactions', 'trading', 'fitness', 'memory', 'invoices', 'coding', 'tasks', 'settings']
+  .filter(t => !HIDDEN_TABS.includes(t));
+
+function applyHiddenTabs() {
+  HIDDEN_TABS.forEach(t => {
+    const b = document.querySelector(`.tab-btn[data-tab="${t}"]`); if (b) b.style.display = 'none';
+    const p = $id(`tab-${t}`); if (p) p.style.display = 'none';
+  });
+  if (HIDDEN_TABS.includes('chat')) { const ask = $id('btn-chat'); if (ask) ask.style.display = 'none'; }
+}
 
 /* Restricted accounts (e.g. a family viewer) only get the tabs the server
    lists in /api/session. The server enforces it; this only hides what is closed. */
@@ -394,6 +406,7 @@ async function boot() {
   if (PSB_ROLE.restricted) applyRestrictedMode();
   else if (PSB_SAMUDERA) applySamuderaMode();
   else applyCombinedMode();
+  applyHiddenTabs();
   UI.load();
   Drawer.init();
   updateChrome();
