@@ -23,6 +23,7 @@ Rules that hold across all menus:
 | Trading | [trading.md](trading.md) | Skeleton w/ seed change log | trading-brain `STRATEGY.md`/`DEPLOYMENT.md`/`BACKTEST_LOG.md`, `journal/trading/recaps/` |
 | Fitness | [fitness.md](fitness.md) | Complete (2026-12-05) | `.agent/skills/fitness/SKILL.md`, `.agent/workspaces/personal/state/fitness.db` |
 | Reminders | [reminders.md](reminders.md) | Complete (2026-12-05) | `.agent/scripts/reminder_engine.py` |
+| Arabic Root | [arabic-root.md](arabic-root.md) | Phase 1 complete (2026-12-20) | `.agent/skills/arabic-root/SKILL.md`, `dashboard/arabic_root_api.py` |
 | Mobile shell | [mobile-shell.md](mobile-shell.md) | Complete (2026-12-05) | `dashboard/public/mobile.css`, `mobile.js` |
 | Chat / AI Circle | [chat.md](chat.md) | Skeleton | `journal/state/chats.json` |
 | Coding / tasks | - | Not created yet | `dashboard/coding_agent.py`, `tasks_agent.py`, `journal/dev_reports/` |

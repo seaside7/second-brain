@@ -4662,3 +4662,56 @@ a.home-row-text:hover { color: hsl(var(--h-indigo), 80%, 75%); }
   .ftm-body .ft-trow .ft-in { width: 72px; }
   .ftm-body .ft-actions .ft-btn--primary { flex-basis: 100%; min-height: 60px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   ARABIC ROOT TAB (tab-arabic.js) — responsive, mobile first
+   ═══════════════════════════════════════════════════════════════ */
+.arabic-tab { max-width: 880px; margin: 0 auto; padding: 4px 0 24px; }
+.arabic-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.arabic-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.arabic-input {
+  flex: 1 1 240px; min-width: 0; min-height: 44px;
+  font: 500 1.25rem/1.7 'Noto Naskh Arabic', 'Amiri', 'Traditional Arabic', system-ui, sans-serif;
+  padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-input); color: var(--text-primary);
+}
+.arabic-input::placeholder { color: var(--text-muted); }
+.arabic-input:focus-visible, .arabic-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.arabic-btn {
+  min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: .9rem;
+}
+.arabic-btn:hover { background: var(--accent-hover); }
+.arabic-hint { color: var(--text-muted); font-size: .85rem; margin: 10px 2px 0; line-height: 1.5; }
+.arabic-status {
+  margin-top: 16px; padding: 10px 14px; border-radius: 10px; font-size: .9rem;
+  background: var(--bg-soft); color: var(--text-secondary); border: 1px solid var(--border-subtle);
+}
+.arabic-status.is-ok { background: var(--work-bg); border-color: var(--work-border); }
+.arabic-status.is-ambiguous { background: var(--p1-bg); border-color: var(--p1-border); }
+.arabic-status.is-unvalidated, .arabic-status.is-not_found { background: var(--p0-bg); border-color: var(--p0-border); }
+.arabic-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.arabic-root-card {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow-card); padding: 14px 16px; min-width: 0;
+}
+.arabic-root-letters {
+  font: 700 2rem/1.4 'Noto Naskh Arabic', 'Amiri', system-ui, sans-serif;
+  color: var(--text-primary); text-align: center; letter-spacing: .15em; word-break: keep-all;
+}
+.arabic-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
+.arabic-badge {
+  font-size: .72rem; padding: 2px 8px; border-radius: 999px;
+  background: var(--bg-soft); color: var(--text-secondary); border: 1px solid var(--border);
+}
+.arabic-badge.is-ok { background: var(--work-bg); color: var(--work); border-color: var(--work-border); }
+.arabic-badge.is-warn { background: var(--p1-bg); color: var(--p1); border-color: var(--p1-border); }
+.arabic-lemma { margin-top: 10px; text-align: center; font: 500 1.1rem/1.6 'Noto Naskh Arabic', 'Amiri', system-ui, sans-serif; color: var(--text-secondary); }
+.arabic-rules { margin: 10px 0 0; padding-left: 18px; color: var(--text-muted); font-size: .78rem; line-height: 1.5; }
+.arabic-rules li { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .arabic-input { font-size: 1.1rem; }
+  .arabic-btn { flex: 1 1 100%; }
+  .arabic-results { grid-template-columns: 1fr; }
+  .arabic-root-letters { font-size: 1.7rem; }
+}
