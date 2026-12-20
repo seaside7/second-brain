@@ -20,6 +20,50 @@ window.Tabs.arabic = (() => {
     not_found: 'No root found',
   };
 
+  /* On-screen keyboard: letters and harakat as typed (no transliteration). */
+  const KB_LETTERS = [
+    'ض', 'ص', 'ث', 'ق', 'ف', 'غ', 'ع', 'ه', 'خ', 'ح', 'ج', 'د',
+    'ش', 'س', 'ي', 'ب', 'ل', 'ا', 'ت', 'ن', 'م', 'ك', 'ط', 'ذ',
+    'ئ', 'ء', 'ؤ', 'ر', 'لا', 'ى', 'ة', 'و', 'ز', 'ظ', 'أ', 'إ',
+  ];
+  const KB_HARAKAT = [
+    ['\u064E', 'فَتْحة'], ['\u064B', 'فتحتان'], ['\u064F', 'ضمة'], ['\u064C', 'ضمتان'],
+    ['\u0650', 'كسرة'], ['\u064D', 'كسرتان'], ['\u0652', 'سكون'], ['\u0651', 'شدة'],
+  ];
+
+  function kbRows() {
+    const rowsOf = (items, cls) => `<div class="arabic-kb-row ${cls}">${items.map(([ch, label]) =>
+      `<button type="button" class="arabic-key" data-ch="${ch}" aria-label="${label || ch}">${ch}</button>`).join('')}</div>`;
+    const letters = KB_LETTERS.map(ch => [ch, ch]);
+    const rows = [];
+    for (let i = 0; i < letters.length; i += 12) rows.push(rowsOf(letters.slice(i, i + 12), 'arabic-kb-letters'));
+    rows.push(rowsOf(KB_HARAKAT.map(([ch, label]) => [ch, label]), 'arabic-kb-harakat'));
+    return rows.join('');
+  }
+
+  /* Insert text at the caret (or replace the selection), respecting maxlength. */
+  function insertAtCaret(input, text) {
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const next = input.value.slice(0, start) + text + input.value.slice(end);
+    if (next.length > MAX_LEN) return;
+    input.value = next;
+    const pos = start + text.length;
+    input.setSelectionRange(pos, pos);
+  }
+
+  function backspaceAtCaret(input) {
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    if (start !== end) {
+      input.value = input.value.slice(0, start) + input.value.slice(end);
+      input.setSelectionRange(start, start);
+    } else if (start > 0) {
+      input.value = input.value.slice(0, start - 1) + input.value.slice(start);
+      input.setSelectionRange(start - 1, start - 1);
+    }
+  }
+
   function shell() {
     return `
       <div class="arabic-tab">
@@ -30,6 +74,15 @@ window.Tabs.arabic = (() => {
                  placeholder="اكتب كلمة عربية" value="${U.esc(state.q)}" />
           <button type="submit" class="arabic-btn" id="arabic-go">Identify root</button>
         </form>
+        <div class="arabic-kb" id="arabic-kb" hidden role="group" aria-label="Arabic keyboard">
+          ${kbRows()}
+          <div class="arabic-kb-row arabic-kb-ctl">
+            <button type="button" class="arabic-key arabic-key--wide" data-act="space" aria-label="Space">مسافة</button>
+            <button type="button" class="arabic-key arabic-key--wide" data-act="back" aria-label="Backspace">⌫</button>
+            <button type="button" class="arabic-key arabic-key--wide" data-act="enter" aria-label="Identify">↵</button>
+            <button type="button" class="arabic-key arabic-key--wide" data-act="close" aria-label="Hide keyboard">✕</button>
+          </div>
+        </div>
         <p class="arabic-hint">Works with or without harakat. Every candidate root is shown, with no ranking, and nothing is guessed.</p>
         <div id="arabic-out" aria-live="polite"></div>
       </div>`;
@@ -107,9 +160,39 @@ window.Tabs.arabic = (() => {
     }
   }
 
+  function bindKeyboard(form, input) {
+    const kb = document.getElementById('arabic-kb');
+    if (!kb) return;
+
+    /* On touch screens the phone keyboard would fight the on-screen one. */
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      input.setAttribute('inputmode', 'none');
+    }
+
+    const show = () => { kb.hidden = false; };
+    const hide = () => { kb.hidden = true; };
+    input.addEventListener('focus', show);
+    input.addEventListener('click', show);   // reopen after Escape, while still focused
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hide(); });
+
+    /* mousedown/touchstart keep focus in the input; the key is applied on click. */
+    kb.addEventListener('mousedown', (ev) => ev.preventDefault());
+    kb.addEventListener('click', (ev) => {
+      const key = ev.target.closest('.arabic-key');
+      if (!key) return;
+      if (key.dataset.ch !== undefined) insertAtCaret(input, key.dataset.ch);
+      else if (key.dataset.act === 'space') insertAtCaret(input, ' ');
+      else if (key.dataset.act === 'back') backspaceAtCaret(input);
+      else if (key.dataset.act === 'enter') form.requestSubmit();
+      else if (key.dataset.act === 'close') { hide(); input.blur(); return; }
+      input.focus({ preventScroll: true });
+    });
+  }
+
   function bind() {
     const form = document.getElementById('arabic-form');
     if (!form) return;
+    bindKeyboard(form, document.getElementById('arabic-input'));
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const word = document.getElementById('arabic-input').value.trim();

@@ -4715,3 +4715,27 @@ a.home-row-text:hover { color: hsl(var(--h-indigo), 80%, 75%); }
   .arabic-results { grid-template-columns: 1fr; }
   .arabic-root-letters { font-size: 1.7rem; }
 }
+
+/* On-screen Arabic keyboard (tab-arabic.js) */
+.arabic-kb { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-secondary); }
+.arabic-kb[hidden] { display: none; }
+.arabic-kb-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.arabic-kb-row + .arabic-kb-row { margin-top: 6px; }
+.arabic-kb-ctl { grid-template-columns: 2fr 1fr 1fr 1fr; }
+.arabic-kb-harakat { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.arabic-key {
+  min-height: 44px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  background: var(--bg-card); color: var(--text-primary);
+  font: 500 1.2rem/1 'Noto Naskh Arabic', 'Amiri', system-ui, sans-serif; padding: 0 2px;
+}
+.arabic-key:hover { background: var(--bg-hover); }
+.arabic-key:active { background: var(--border); }
+.arabic-key:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.arabic-key--wide { font: 600 .85rem/1 system-ui, sans-serif; }
+.arabic-kb-harakat .arabic-key { font-size: 1.3rem; color: var(--text-secondary); }
+@media (max-width: 600px) {
+  .arabic-kb-row { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+  .arabic-kb-harakat { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .arabic-key { min-height: 46px; font-size: 1.25rem; }
+  .arabic-kb-ctl { grid-template-columns: 2fr 1fr 1fr 1fr; }
+}
