@@ -88,3 +88,6 @@ docs/tickets
 # Company stamp images (per-machine, scp to VPS like tokens)
 docs/bimstamp.png
 .agent/skills/ticket-invoice/assets/travelelo-stamp.png
+
+# Arabic root identification: Arramooz SQLite (GPL data, fetched per machine, see SKILL.md)
+.agent/skills/arabic-root/data/

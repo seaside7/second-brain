@@ -1,0 +1,2 @@
+# Arabic root identification (Phase 1). Licenses: GPL (qalsadi, arramooz-pysqlite, pyarabic).
+qalsadi==0.5.1
