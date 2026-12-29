@@ -8,10 +8,11 @@ The `dinda` role (family helper) sees one menu, Transactions, with three views:
 
 * **All Txns**  - only rows that mention "dinda" in the recipient, description,
   merchant or note, whatever their category or review status.
-* **Review**    - the uncategorized queue, limited to those same rows.
+* **Review**    - her rows plus the owner's uncategorized queue, except a
+                  transfer to a named recipient (person-to-person transfers).
 * **Overview**  - the analytics for every category except the hidden ones.
 
-She can fill in what she is asked to review on HER rows only: pick a category
+She can fill in what her Review shows (her rows and that shared queue): pick a category
 (never a hidden one), write a note, split an amount, confirm or skip. Every
 write is checked against the same row scope before it runs, and nothing else
 is writable (no new categories, rules, imports, payday, other rows). Row-level scoping is applied in the database layer (`scoped_connection`)
@@ -56,9 +57,12 @@ POLICIES: dict[str, dict[str, Any]] = {
                     r'^/api/transactions/splits/\d+/unsplit$',
                     r'^/api/transactions/review/respond$'),
         # Row scope per endpoint: 'person' = rows mentioning `person_term`,
-        # 'categories' = everything except `hidden_categories`.
-        'scope': ((re.compile(r'^/api/transactions/(list|review)$'), 'person'),
-                  (re.compile(r'^/api/transactions/splits/\d+$'), 'person'),
+        # 'review' = her rows plus every uncategorized row except a transfer
+        # to a named recipient (the owner's queue minus person-to-person
+        # transfers), 'categories' = everything except `hidden_categories`.
+        'scope': ((re.compile(r'^/api/transactions/list$'), 'person'),
+                  (re.compile(r'^/api/transactions/review$'), 'review'),
+                  (re.compile(r'^/api/transactions/splits/\d+$'), 'review'),
                   (re.compile(r'^/api/transactions/(analytics|categories|cycle)$'), 'categories')),
         'person_term': 'dinda',
         'hidden_categories': ('Project Payment', 'Project Cost',
@@ -149,7 +153,7 @@ def scoped_connection(conn: sqlite3.Connection, role: str | None, endpoint: str)
     hidden = _hidden_ids(conn, tuple(pol['hidden_categories']))
     hid = ','.join(str(int(i)) for i in hidden) or 'NULL'
 
-    if kind == 'person':
+    if kind in ('person', 'review'):
         term = str(pol['person_term']).lower()
         if not _TERM_RE.match(term):
             raise ValueError('invalid person term')
@@ -158,6 +162,15 @@ def scoped_connection(conn: sqlite3.Connection, role: str | None, endpoint: str)
             "lower(coalesce(e.description,'') || ' ' || coalesce(e.raw_description,'') "
             "|| ' ' || coalesce(e.recipient,'') || ' ' || coalesce(e.merchant,'') "
             f"|| ' ' || coalesce(l.notes,'')) LIKE {like}")
+        if kind == 'review':
+            # Plus the owner's uncategorized queue, minus transfers to a named
+            # person and anything split into a hidden category.
+            ledger_where = (
+                f"({ledger_where}) OR (l.review_status = 'uncategorized' "
+                "AND NOT (coalesce(e.transaction_type,'') = 'transfer' "
+                "AND trim(coalesce(e.recipient,'')) != '') "
+                f"AND l.id NOT IN (SELECT parent_ledger_id FROM main.txn_splits "
+                f"WHERE category_id IN ({hid})))")
     else:  # 'categories': hide the listed categories, including via splits
         ledger_where = (
             f"(l.category_id IS NULL OR l.category_id NOT IN ({hid})) "
@@ -169,7 +182,7 @@ def scoped_connection(conn: sqlite3.Connection, role: str | None, endpoint: str)
         "SELECT l.* FROM main.ledger_txns l "
         "LEFT JOIN main.extracted_txns e ON e.id = l.ext_id "
         f"WHERE {ledger_where}")
-    split_cat = '' if kind == 'person' else f" AND s.category_id NOT IN ({hid})"
+    split_cat = '' if kind in ('person', 'review') else f" AND s.category_id NOT IN ({hid})"
     conn.execute(
         "CREATE TEMP VIEW txn_splits AS "
         "SELECT s.* FROM main.txn_splits s "
@@ -223,7 +236,8 @@ def check_write(conn: sqlite3.Connection, role: str | None, path: str,
     view = sqlite3.connect(conn.execute('PRAGMA database_list').fetchone()[2])
     view.row_factory = sqlite3.Row
     try:
-        scoped_connection(view, role, '/api/transactions/list')
+        # Writes reach what her Review shows: her rows plus the shared queue.
+        scoped_connection(view, role, '/api/transactions/review')
 
         def own_ledger(lid: Any) -> None:
             try:

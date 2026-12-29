@@ -174,14 +174,15 @@ class TestScopedData(unittest.TestCase):
         self._tmp.cleanup()
 
     def add(self, desc, amount, cat=None, *, recipient='', notes='', review='ok',
-            nature='expense', when='2026-11-10T10:00:00', extra=None):
+            nature='expense', when='2026-11-10T10:00:00', extra=None, ttype=''):
         self.n += 1
         c = self.conn
         ext = c.execute(
             "INSERT INTO extracted_txns(doc_id, batch_id, ext_index, provider, src_txn_id, "
             "description, recipient, direction, principal_amount, total_amount, occurred_at, "
-            "bank_ref, phone_suffix) VALUES (1, 1, ?, 'bca', ?, ?, ?, 'out', ?, ?, ?, 'REF', '1234')",
-            (self.n, f'S{self.n}', desc, recipient, amount, amount, when)).lastrowid
+            "bank_ref, phone_suffix, transaction_type) "
+            "VALUES (1, 1, ?, 'bca', ?, ?, ?, 'out', ?, ?, ?, 'REF', '1234', ?)",
+            (self.n, f'S{self.n}', desc, recipient, amount, amount, when, ttype)).lastrowid
         lid = c.execute(
             "INSERT INTO ledger_txns(ext_id, amount, direction, nature, category_id, notes, "
             "review_status) VALUES (?, ?, 'out', ?, ?, ?, ?)",
@@ -352,13 +353,37 @@ class TestScopedData(unittest.TestCase):
         self.denied('/api/transactions/manual', {}, 403)
         self.denied('/api/transactions/categories/create', {'name': 'x'}, 403)
 
-    def test_review_list_is_limited_to_her_uncategorized_rows(self):
-        mine = self.add('Transfer ke Dinda', 500, review='uncategorized')
+    def test_review_list_is_the_owner_queue_minus_named_transfers(self):
+        mine = self.add('Transfer - Dinda', 500, recipient='DINDA FITRI', review='uncategorized',
+                        ttype='transfer')
         self.add('Transfer ke Dinda', 100, review='ok')
-        self.add('Warung', 50, review='uncategorized')
+        warung = self.add('QRIS - Warung', 50, review='uncategorized', ttype='qris')
+        va = self.add('VA - PT Tokopedia', 70, recipient='PT TOKOPEDIA', review='uncategorized',
+                      ttype='va_payment')
+        bare = self.add('Transfer', 80, review='uncategorized', ttype='transfer')
+        self.add('Transfer - Mella', 1000, recipient='MELLA NUR AISYA', review='uncategorized',
+                 ttype='transfer')
+        self.add('Cicilan KPR', 9000, 'Mortgage', review='ok')
         conn = self.scoped('/api/transactions/review')
         rows = store.list_ledger(conn, review_status='uncategorized', limit=100)
+        self.assertEqual(sorted(r['id'] for r in rows), sorted([mine, warung, va, bare]))
+
+    def test_all_txns_list_is_still_only_her_rows(self):
+        mine = self.add('Transfer ke Dinda', 500, review='uncategorized')
+        self.add('QRIS - Warung', 50, review='uncategorized', ttype='qris')
+        conn = self.scoped('/api/transactions/list')
+        rows = store.list_ledger(conn, limit=100)
         self.assertEqual([r['id'] for r in rows], [mine])
+
+    def test_she_may_categorise_a_queue_row_but_not_a_named_transfer(self):
+        warung = self.add('QRIS - Warung', 50, review='uncategorized', ttype='qris')
+        self.guard(f'/api/transactions/{warung}/edit', {'category_id': self.cat['Groceries']})
+        self.guard('/api/transactions/review/respond', {'id': warung, 'action': 'skip'})
+        self.denied(f'/api/transactions/{warung}/edit', {'category_id': self.cat['Friend Loan']}, 403)
+        mella = self.add('Transfer - Mella', 1000, recipient='MELLA NUR AISYA',
+                         review='uncategorized', ttype='transfer')
+        self.denied(f'/api/transactions/{mella}/edit', {'notes': 'x'}, 404)
+        self.denied('/api/transactions/review/respond', {'id': mella, 'action': 'skip'}, 404)
 
     def test_strip_row_blanks_account_identifiers(self):
         row = {'description': 'Transfer Dinda', 'account_masked': '****1234', 'bank_ref': 'R1',
