@@ -93,7 +93,7 @@ function canRender(container) {
 /* Tabs switched off for now: hidden from every menu and unreachable by URL, but their code is kept.
    To bring one back, remove it from this list. 'chat' also hides the header Ask button (it only opens Chat). */
 const HIDDEN_TABS = ['chat'];
-const TAB_NAMES = ['today', 'chat', 'reminders', 'news', 'finance', 'transactions', 'trading', 'fitness', 'arabic', 'memory', 'invoices', 'coding', 'tasks', 'settings']
+const TAB_NAMES = ['today', 'chat', 'reminders', 'news', 'finance', 'transactions', 'trading', 'fitness', 'arabic', 'content', 'memory', 'invoices', 'coding', 'tasks', 'settings']
   .filter(t => !HIDDEN_TABS.includes(t));
 
 function applyHiddenTabs() {
@@ -361,7 +361,7 @@ function topNewsCard(h) {
 /* The /samudera office-safe view hides personal-finance surfaces:
    reminders + finance. Memory stays visible on both views — ONE shared
    brain; only scope=private entries stay personal-only. */
-const SAMUDERA_HIDDEN_TABS = ['reminders', 'finance', 'transactions', 'trading', 'fitness', 'invoices', 'arabic'];
+const SAMUDERA_HIDDEN_TABS = ['reminders', 'finance', 'transactions', 'trading', 'fitness', 'invoices', 'arabic', 'content'];
 
 function applySamuderaMode() {
   const hidden = new Set(SAMUDERA_HIDDEN_TABS);

@@ -24,6 +24,7 @@ Rules that hold across all menus:
 | Fitness | [fitness.md](fitness.md) | Complete (2026-12-05) | `.agent/skills/fitness/SKILL.md`, `.agent/workspaces/personal/state/fitness.db` |
 | Reminders | [reminders.md](reminders.md) | Complete (2026-12-05) | `.agent/scripts/reminder_engine.py` |
 | Arabic Root | [arabic-root.md](arabic-root.md) | Phase 1 complete (2026-12-20) | `.agent/skills/arabic-root/SKILL.md`, `dashboard/arabic_root_api.py` |
+| Content Tracker | [content-tracker.md](content-tracker.md) | Phase 1 cost breakdown (2026-12-30) | `dashboard/content_tracker_api.py`, `dashboard/public/tab-content.js` |
 | Content Studio | [content-studio.md](content-studio.md) | Phase 1 prototype (2026-12-30, branch `feature/content-studio`) | `.agent/skills/content-studio/SKILL.md`, `.agent/workspaces/personal/state/content_studio.db`, `docs/content-studio/` |
 | Mobile shell | [mobile-shell.md](mobile-shell.md) | Complete (2026-12-05) | `dashboard/public/mobile.css`, `mobile.js` |
 | Chat / AI Circle | [chat.md](chat.md) | Skeleton | `journal/state/chats.json` |

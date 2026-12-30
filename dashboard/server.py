@@ -70,6 +70,7 @@ import transactions_api  # noqa: E402
 import trading_api  # noqa: E402
 import fitness_api  # noqa: E402
 import arabic_root_api  # noqa: E402
+import content_tracker_api  # noqa: E402
 # Tasks: Trello "assigned to you" cards harvested from Gmail (no direct Trello
 # API connection yet). Manual refresh only. All /api/tasks* traffic delegated here.
 import tasks_agent  # noqa: E402
@@ -3732,6 +3733,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             fitness_api.route_get(self)
         elif self.path.split('?')[0] == '/api/arabic-root':
             arabic_root_api.route_get(self)
+        elif self.path.startswith('/api/content-tracker/'):
+            content_tracker_api.route_get(self)
         elif self.path.split('?')[0] == '/api/invoices':
             self._handle_get_invoices()
         elif self.path.split('?')[0] == '/api/invoice/file':

@@ -308,6 +308,38 @@ def cmd_bot(a) -> int:
             return 0
 
 
+VPS_HOST = 'ubuntu@43.157.241.209'
+VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
+
+
+def cmd_sync_vps(_a) -> int:
+    """Push a consistent snapshot of content_studio.db to the VPS (the dashboard there
+    reads it for the Content Tracker menu). The PC stays the only writer; media never leaves the PC."""
+    import sqlite3
+    import subprocess
+    import tempfile
+    src = schema.open_db()
+    tmp = Path(tempfile.gettempdir()) / 'content_studio_snapshot.db'
+    if tmp.exists():
+        tmp.unlink()
+    dst = sqlite3.connect(str(tmp))
+    src.backup(dst)
+    dst.execute("DELETE FROM web_cache")        # not needed for tracking; keeps the snapshot small
+    dst.commit()
+    dst.close()
+    remote_tmp = VPS_DB + '.uploading'
+    r = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', str(tmp), f'{VPS_HOST}:{remote_tmp}'], capture_output=True, text=True)
+    if r.returncode != 0:
+        print('sync failed (scp):', config.redact(r.stderr)[:300])
+        return 1
+    r = subprocess.run(['ssh', '-o', 'BatchMode=yes', VPS_HOST, f'mv {remote_tmp} {VPS_DB}'], capture_output=True, text=True)
+    if r.returncode != 0:
+        print('sync failed (mv):', config.redact(r.stderr)[:300])
+        return 1
+    print(f'synced snapshot ({tmp.stat().st_size // 1024} KB) to VPS')
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -317,10 +349,12 @@ def main(argv=None) -> int:
     r.add_argument('--max-cycles', type=int, default=config.get_int('QA_MAX_CYCLES'))
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
+    sub.add_parser('sync-vps')
     b = sub.add_parser('bot')
     b.add_argument('--once', action='store_true')
     a = p.parse_args(argv)
-    return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot}[a.cmd](a)
+    return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
+            'sync-vps': cmd_sync_vps}[a.cmd](a)
 
 
 if __name__ == '__main__':
