@@ -169,7 +169,8 @@ def web_call(conn, module: str, prompt: str, *, system: str | None = None, max_t
                         job_id=job_id, run_id=run_id, stage=stage)
     return text, {'model': used_model, 'cost_usd': actual, 'cost_idr': budget.usd_to_idr(actual),
                   'estimate_idr': budget.usd_to_idr(est),
-                  'citations': meta.get('citations') or [], 'web_searches': searches}
+                  'citations': meta.get('citations') or [], 'web_searches': searches,
+                  'retrieved': meta.get('retrieved') or [c.get('url') for c in meta.get('citations') or []]}
 
 
 def parse_json(text: str):

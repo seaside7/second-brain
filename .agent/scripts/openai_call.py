@@ -134,6 +134,9 @@ def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, time
             "input": prompt, "max_output_tokens": max_tokens}
     if max_tool_calls:
         body["max_tool_calls"] = int(max_tool_calls)   # hard cap on searches = bounded cost
+    # Ask for every page the searches retrieved: url_citation annotations are not
+    # emitted when the model answers in JSON, so this is the reliable provenance list.
+    body["include"] = ["web_search_call.action.sources"]
     if system:
         body["instructions"] = system
     req = urllib.request.Request(OPENAI_RESPONSES_URL, data=json.dumps(body).encode("utf-8"),
@@ -151,10 +154,13 @@ def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, time
         return False, "", {"reason": f"HTTP {e.code}: {detail}"}
     except Exception as e:
         return False, "", {"reason": str(e)}
-    texts, citations, searches = [], [], 0
+    texts, citations, searches, retrieved = [], [], 0, []
     for item in data.get("output", []) or []:
         if item.get("type") == "web_search_call":
             searches += 1
+            for src in ((item.get("action") or {}).get("sources") or []):
+                if src.get("url"):
+                    retrieved.append(src["url"])
         for c in item.get("content", []) or []:
             if c.get("type") == "output_text":
                 texts.append(c.get("text", ""))
@@ -166,7 +172,8 @@ def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, time
             "input_tokens": usage.get("input_tokens", 0),
             "output_tokens": usage.get("output_tokens", 0),
             "total_tokens": usage.get("total_tokens", 0),
-            "web_searches": searches, "citations": citations}
+            "web_searches": searches, "citations": citations,
+            "retrieved": retrieved + [c["url"] for c in citations]}
     text = "\n".join(t for t in texts if t).strip()
     if not text:
         return False, "", {"reason": "empty web_search response", **meta}

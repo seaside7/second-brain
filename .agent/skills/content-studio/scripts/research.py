@@ -167,12 +167,29 @@ def _claim_line(c: dict) -> str:
     return line + (f'\n  {loc}' if loc else '')
 
 
-def _result_from(d: dict, citations: list, model: str, base: dict) -> dict:
+_IGNORED_PARAMS = {'version', 'interface', 'tab', 'theme', 'ref', 'source'}
+
+
+def url_key(url: str) -> str:
+    """Normalise a URL for provenance matching: host + path + meaningful query params
+    (tracking and display params such as utm_*, version, interface are ignored)."""
+    from urllib.parse import urlsplit, parse_qsl
+    try:
+        u = urlsplit(url.strip())
+    except ValueError:
+        return url
+    host = u.netloc.lower().removeprefix('www.')
+    q = sorted((k.lower(), v.lower()) for k, v in parse_qsl(u.query)
+               if not k.lower().startswith('utm_') and k.lower() not in _IGNORED_PARAMS)
+    return host + u.path.rstrip('/').lower() + ('?' + '&'.join(f'{k}={v}' for k, v in q) if q else '')
+
+
+def _result_from(d: dict, retrieved: list, model: str, base: dict) -> dict:
     verdict = d.get('verdict') if d.get('verdict') in WEB_VERDICTS else 'not_found'
     srcs = [x for x in (d.get('sources') or []) if isinstance(x, dict) and x.get('url')]
-    cited = {x['url'].split('?')[0] for x in citations}
-    # A source the model lists but the search tool never returned is not trusted.
-    trusted = [x for x in srcs if cited and any(x['url'].split('?')[0] in u or u in x['url'] for u in cited)]
+    seen = {url_key(u) for u in retrieved if u}
+    # A source the model lists but the search tool never retrieved is not trusted.
+    trusted = [x for x in srcs if url_key(x['url']) in seen]
     urls = [x['url'] for x in trusted]
     editions = '; '.join(filter(None, (x.get('translation_or_edition') for x in trusted)))
     excerpt = f'[{verdict}] {d.get("finding", "")}\nDistinction: {d.get("distinction", "")}'.strip()
@@ -231,7 +248,7 @@ def batch_web_check(conn, claims: list[dict], *, module: str, scope: str, job_id
                 if d is None:
                     out[c['claim_key']] = {**base, 'status': 'not_found', 'note': 'no result returned for this claim'}
                     continue
-                r = _result_from(d, meta.get('citations') or [], meta.get('model'), base)
+                r = _result_from(d, meta.get('retrieved') or [], meta.get('model'), base)
                 out[c['claim_key']] = r
                 cache_store(conn, scope, c, r)
     return out

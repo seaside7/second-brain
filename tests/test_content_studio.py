@@ -495,6 +495,22 @@ class TestBatchingCacheBudget(Base):
         self.assertEqual(br[0]['input_tokens'], 40000)
 
 
+class TestProvenance(unittest.TestCase):
+    def test_url_key_ignores_tracking_and_display_but_not_passage(self):
+        import research
+        k = research.url_key
+        self.assertEqual(k('https://www.biblegateway.com/passage/?search=1+Chronicles+22%3A3&version=NIV&utm_source=openai'),
+                         k('https://biblegateway.com/passage/?version=ESV&search=1+Chronicles+22%3A3'))
+        self.assertNotEqual(k('https://biblegateway.com/passage/?search=Matthew+12%3A42'),
+                            k('https://biblegateway.com/passage/?search=1+Chronicles+22%3A3'))
+
+    def test_json_answers_trust_retrieved_pages(self):
+        import research
+        r = research._result_from({'verdict': 'verified', 'sources': [{'url': 'https://doi.org/10.2478/ama-2023-0046?utm_source=openai'}]},
+                                  ['https://doi.org/10.2478/ama-2023-0046'], 'gpt-5.6-luna', {'source_type': 'web', 'locator': 'x'})
+        self.assertEqual(r['status'], 'fetched')
+
+
 class TestRedaction(unittest.TestCase):
     def test_redacts_known_patterns(self):
         s = config.redact('key sk-abcdefghijklmnop1234 and AIza' + 'B' * 30 + ' and 123456789:' + 'C' * 35)
