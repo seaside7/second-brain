@@ -71,6 +71,11 @@ def preconditions() -> list[str]:
     for k in ('en_eleven', 'id_eleven'):
         if not voice_id(k):
             problems.append(f'ElevenLabs voice id missing for {k}')
+        elif (config.get('ELEVENLABS_API_KEY') or '').startswith('sk_'):
+            try:
+                providers.elevenlabs_voice(voice_id(k))            # free lookup: voice must be in My Voices
+            except providers.ProviderError as e:
+                problems.append(f'ElevenLabs voice for {k} not usable ({"not in My Voices" if "voice_not_found" in str(e) else str(e)[:120]})')
     hk = config.get('HIGGSFIELD_API_KEY') or ''
     if ':' not in hk and not config.get('HIGGSFIELD_API_SECRET'):
         problems.append('Higgsfield needs key_id:key_secret')
@@ -462,6 +467,15 @@ def run_pilot(conn, code: str = 'EP001', *, wait_minutes: float | None = None, d
                            target_lufs=config.get_float('TARGET_LOUDNESS_LUFS')) for k, v in previews.items()}
         artifacts.save(conn, job_id, 'preview_qa', qa)
         return {'job_id': job_id, 'previews': {k: str(v) for k, v in previews.items()}, 'qa': qa, 'storyboard': sb}
+    except providers.ProviderError as e:
+        # Keep the job where it is (Gate 1 approval stays valid); finished assets are reused on resume.
+        st = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
+        msg = str(e)
+        hint = (' Top up the Higgsfield balance, then re-run the pilot.' if 'not_enough_credits' in msg else
+                ' Fix the cause, then re-run the pilot; finished assets are reused, nothing is paid twice.')
+        gate.send_telegram(config.redact(f'<b>Content Studio stopped - provider error</b> | {code} job #{job_id}\n'
+                                         f'In {st}: {msg[:300]}\nSpent so far: Rp{budget.committed(conn, job_id=job_id):,.0f}.{hint}'))
+        raise StopRun(f'Provider error in {st}: {msg}.{hint}')
     except budget.BudgetExceeded as e:
         st = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
         sm.transition(conn, job_id, 'BUDGET_PAUSED', reason=f'paused in {st}: {e}')
