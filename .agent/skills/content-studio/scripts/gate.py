@@ -29,8 +29,6 @@ class GateError(Exception):
     pass
 
 
-def _ids(name: str) -> set[str]:
-    return {x.strip() for x in str(config.get(name) or '').split(',') if x.strip()}
 
 
 def open_gate1(conn, job_id: int, script_artifact: dict) -> dict:
@@ -77,7 +75,7 @@ def keyboard(nonce: str) -> dict:
 
 def send_telegram(text: str, reply_markup: dict | None = None) -> dict:
     token = config.get('STUDIO_TELEGRAM_BOT_TOKEN')
-    chats = sorted(_ids('STUDIO_TELEGRAM_ALLOWED_CHAT_IDS'))
+    chats = sorted(config.telegram_allowed('chat'))
     if not token or not chats:
         return {'sent': False, 'reason': 'studio Telegram bot not configured'}
     results = []
@@ -97,7 +95,7 @@ def send_telegram(text: str, reply_markup: dict | None = None) -> dict:
 
 def handle_callback(conn, data: str, *, user_id, chat_id, callback_id: str, feedback: str | None = None) -> dict:
     """Process one Telegram callback. Returns {'ok': bool, 'result': str}. Never raises for bad input."""
-    if str(user_id) not in _ids('STUDIO_TELEGRAM_ALLOWED_USER_IDS') or str(chat_id) not in _ids('STUDIO_TELEGRAM_ALLOWED_CHAT_IDS'):
+    if str(user_id) not in config.telegram_allowed('user') or str(chat_id) not in config.telegram_allowed('chat'):
         return {'ok': False, 'result': 'unauthorized'}
     parts = (data or '').split(':')
     if len(parts) != 3 or parts[0] != 'cs' or parts[2] not in ACTIONS:

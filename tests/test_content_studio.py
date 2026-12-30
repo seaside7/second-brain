@@ -33,10 +33,10 @@ class Base(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / 'cs.db'
-        self._env = {k: os.environ.get(k) for k in list(ENV) + ['GEMINI_API_KEY', 'STUDIO_TELEGRAM_BOT_TOKEN']}
+        self._env = {k: os.environ.get(k) for k in list(ENV) + ['STUDIO_TELEGRAM_BOT_TOKEN', 'TELEGRAM_ID_SOURCE_ENV']}
         os.environ.update(ENV)
-        os.environ.pop('GEMINI_API_KEY', None)
         os.environ.pop('STUDIO_TELEGRAM_BOT_TOKEN', None)
+        os.environ['TELEGRAM_ID_SOURCE_ENV'] = str(Path(self._tmp.name) / 'none.env')
         self.conn = schema.open_db(self.path)
 
     def tearDown(self):
@@ -259,17 +259,26 @@ class TestDryRunPipeline(Base):
         import studio
         fetched = {'status': 'fetched', 'source_type': 'quran', 'locator': '34:12', 'edition': 'fixture',
                    'url': 'fixture://', 'excerpt': 'fixture text', 'note': None}
-        orig_fetch, orig_grounded = sources.fetch, sources.grounded_search
-        sources.fetch = lambda st, loc, focus=None: dict(fetched, source_type=st, locator=loc)
-        sources.grounded_search = lambda q, model=None: {'status': 'fetched', 'answer': 'fixture', 'sources': [], 'model': 'm',
-                                                         'tokens': {}}
-        os.environ['GEMINI_API_KEY'] = 'fixture-key-not-real'
+        orig_fetch = sources.fetch
+        sources.fetch = lambda st, loc, focus=None: (dict(fetched, source_type=st, locator=loc) if st == 'quran'
+                                                     else orig_fetch(st, loc, focus))
+        web_calls = []
+
+        def web(module, prompt, system, max_tokens, timeout):
+            web_calls.append(module)
+            return True, json.dumps({'verdict': 'verified', 'finding': 'fixture', 'distinction': 'x',
+                                     'sources': [{'url': 'https://doi.org/10.2478/ama-2023-0046', 'title': 't',
+                                                  'type': 'peer_reviewed'}]}), \
+                {'input_tokens': 9000, 'output_tokens': 200, 'web_searches': 1, 'model': 'gpt-5.6-luna',
+                 'citations': [{'url': 'https://doi.org/10.2478/ama-2023-0046'}]}
         try:
             ex, state = self.fake_executor()
-            res = studio.run_episode(self.conn, str(EP001), max_cycles=3, executor=ex, out=lambda *a: None)
+            res = studio.run_episode(self.conn, str(EP001), max_cycles=3, executor=ex, web_executor=web,
+                                     out=lambda *a: None)
         finally:
-            sources.fetch, sources.grounded_search = orig_fetch, orig_grounded
-            os.environ.pop('GEMINI_API_KEY', None)
+            sources.fetch = orig_fetch
+        self.assertIn('content_web_research', web_calls)
+        self.assertIn('content_web_verifier', web_calls)     # reviewer searched independently
         self.assertEqual(res['final_state'], 'SCRIPT_APPROVAL_PENDING', res.get('error'))
         self.assertEqual(len(res['cycles']), 2)
         self.assertFalse(res['cycles'][0]['passed'])
@@ -294,7 +303,9 @@ class TestDryRunPipeline(Base):
                     text = json.dumps({'scores': {}, 'claims': [], 'hard_fails': [{'type': 'fabricated_source', 'detail': 'x'}],
                                        'revision_notes': ['fix']})
                 return ok, text, meta
-            res = studio.run_episode(self.conn, str(EP001), max_cycles=2, executor=always_fail, out=lambda *a: None)
+            nothing = lambda *a: (False, '', {'reason': 'offline'})
+            res = studio.run_episode(self.conn, str(EP001), max_cycles=2, executor=always_fail, web_executor=nothing,
+                                     out=lambda *a: None)
         finally:
             sources.fetch = orig_fetch
         self.assertEqual(res['final_state'], 'SCRIPT_APPROVAL_PENDING')
@@ -334,6 +345,59 @@ class TestWriterGuards(Base):
         writer.revise(self.conn, self.SCRIPT, {'hard_fails': [], 'revision_notes': ['x']}, job_id=None, run_id='w4',
                       executor=self.ex(90))
         self.assertEqual(self.conn.execute("SELECT kind FROM usage_event WHERE run_id='w4'").fetchone()[0], 'actual')
+
+
+class TestWebAndTelegramReuse(Base):
+    def test_web_source_not_returned_by_search_is_not_trusted(self):
+        import research
+
+        def web(*a):
+            return True, json.dumps({'verdict': 'verified', 'finding': 'f',
+                                     'sources': [{'url': 'https://made-up.example/paper'}]}), \
+                {'input_tokens': 100, 'output_tokens': 10, 'web_searches': 1, 'model': 'gpt-5.6-luna',
+                 'citations': [{'url': 'https://real.example/page'}]}
+        r = research.web_check(self.conn, {'claim_key': 'C1', 'text': 'x', 'source_type': 'web', 'locator': ''},
+                               module='content_web_research', job_id=None, run_id='wb', stage='t', used={},
+                               web_executor=web)
+        self.assertNotIn('made-up.example', r['url'])
+        self.assertIn('real.example', r['url'])
+
+    def test_web_cost_includes_search_fee(self):
+        def web(*a):
+            return True, '{"verdict":"verified","sources":[]}', {'input_tokens': 0, 'output_tokens': 0,
+                                                                 'web_searches': 2, 'model': 'gpt-5.6-luna'}
+        _, meta = llm.web_call(self.conn, 'content_web_research', 'q', run_id='wf', executor=web,
+                               model_hint='gpt-5.6-luna')
+        self.assertAlmostEqual(meta['cost_usd'], 2 * config.get_float('WEB_SEARCH_PRICE_USD_PER_CALL'))
+
+    def test_web_call_cap_per_job(self):
+        import research
+        os.environ['WEB_SEARCH_MAX_CALLS_PER_JOB'] = '1'
+        try:
+            r = research.web_check(self.conn, {'claim_key': 'C1', 'text': 'x', 'source_type': 'web', 'locator': ''},
+                                   module='content_web_research', job_id=None, run_id='wc', stage='t', used={'n': 1})
+        finally:
+            os.environ.pop('WEB_SEARCH_MAX_CALLS_PER_JOB', None)
+        self.assertEqual(r['status'], 'unavailable')
+
+    def test_reuses_existing_private_chat_id_without_reading_token(self):
+        src = Path(self._tmp.name) / 'tb.env'
+        src.write_text('TELEGRAM_BOT_TOKEN=999:not-for-studio\nTELEGRAM_CHAT_ID=424242\n', encoding='utf-8')
+        os.environ['TELEGRAM_ID_SOURCE_ENV'] = str(src)
+        for k in ('STUDIO_TELEGRAM_ALLOWED_USER_IDS', 'STUDIO_TELEGRAM_ALLOWED_CHAT_IDS'):
+            os.environ.pop(k, None)
+        self.assertEqual(config.telegram_allowed('user'), {'424242'})
+        self.assertEqual(config.telegram_allowed('chat'), {'424242'})
+        self.assertNotIn('not-for-studio', os.environ.get('TELEGRAM_BOT_TOKEN', ''))
+        src.write_text('TELEGRAM_CHAT_ID=-100123\n', encoding='utf-8')     # a group is never a user
+        self.assertEqual(config.telegram_allowed('user'), set())
+
+    def test_over_duration_is_hard_fail(self):
+        script = {'languages': {'en': {'word_count': 500}, 'id': {'word_count': 300}}}
+        r = reviewer.finalize({'scores': dict(reviewer.SCORE_DIMS), 'claims': [], 'hard_fails': []}, [],
+                              durations=reviewer.duration_report(script))
+        self.assertFalse(r['passed'])
+        self.assertEqual([h['language'] for h in r['hard_fails'] if h['type'] == 'over_duration'], ['en'])
 
 
 class TestRedaction(unittest.TestCase):

@@ -55,8 +55,13 @@ class ModelRouterTests(unittest.TestCase):
 
     # ── registry shape ──
 
-    def test_registry_has_38_modules(self):
-        self.assertEqual(len(mr.MODULES), 38)
+    def test_registry_has_40_modules(self):
+        self.assertEqual(len(mr.MODULES), 40)
+
+    def test_content_web_modules_are_openai_only(self):
+        for m in ('content_web_research', 'content_web_verifier'):
+            self.assertEqual(mr.MODULES[m]['defaults']['provider'], 'openai')
+            self.assertEqual(mr.MODULES[m]['fallback'][0], 'openai')
 
     def test_content_reviewer_is_independent_of_writer(self):
         w, r = mr.MODULES['content_script_writer'], mr.MODULES['content_script_reviewer']

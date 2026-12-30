@@ -121,6 +121,56 @@ def call(prompt, model=None, tier=None, module=None, workspace=None,
         return False, "", {"reason": str(e)}
 
 
+OPENAI_RESPONSES_URL = os.environ.get("OPENAI_RESPONSES_URL", "https://api.openai.com/v1/responses")
+
+
+def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, timeout=180):
+    """OpenAI Responses API with the built-in web_search tool (same OPENAI_API_KEY,
+    no extra subscription). Returns (ok, text, meta); meta carries the cited URLs,
+    the number of web searches the model ran and token usage."""
+    if not OPENAI_API_KEY:
+        return False, "", {"reason": "OPENAI_API_KEY not set in .env"}
+    body = {"model": resolve_model(model, tier), "tools": [{"type": "web_search"}],
+            "input": prompt, "max_output_tokens": max_tokens}
+    if system:
+        body["instructions"] = system
+    req = urllib.request.Request(OPENAI_RESPONSES_URL, data=json.dumps(body).encode("utf-8"),
+                                 headers={"Authorization": f"Bearer {OPENAI_API_KEY}",
+                                          "Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8")[:300]
+        except Exception:
+            pass
+        return False, "", {"reason": f"HTTP {e.code}: {detail}"}
+    except Exception as e:
+        return False, "", {"reason": str(e)}
+    texts, citations, searches = [], [], 0
+    for item in data.get("output", []) or []:
+        if item.get("type") == "web_search_call":
+            searches += 1
+        for c in item.get("content", []) or []:
+            if c.get("type") == "output_text":
+                texts.append(c.get("text", ""))
+                for a in c.get("annotations", []) or []:
+                    if a.get("type") == "url_citation" and a.get("url"):
+                        citations.append({"url": a["url"], "title": a.get("title", "")})
+    usage = data.get("usage", {}) or {}
+    meta = {"model": data.get("model", body["model"]),
+            "input_tokens": usage.get("input_tokens", 0),
+            "output_tokens": usage.get("output_tokens", 0),
+            "total_tokens": usage.get("total_tokens", 0),
+            "web_searches": searches, "citations": citations}
+    text = "\n".join(t for t in texts if t).strip()
+    if not text:
+        return False, "", {"reason": "empty web_search response", **meta}
+    return True, text, meta
+
+
 # CLI
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="OpenAI API caller (escalation layer)")

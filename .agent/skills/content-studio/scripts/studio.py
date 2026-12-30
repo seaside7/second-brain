@@ -39,13 +39,8 @@ import writer  # noqa: E402
 READINESS = [
     ('LLM writer/research (DeepSeek)', 'DEEPSEEK_API_KEY', True),
     ('LLM reviewer (OpenAI gpt-5.6-sol)', 'OPENAI_API_KEY', True),
-    ('Gemini + Google Search grounding', 'GEMINI_API_KEY', False),
-    ('Studio Telegram bot token', 'STUDIO_TELEGRAM_BOT_TOKEN', False),
-    ('Telegram allowed chat IDs', 'STUDIO_TELEGRAM_ALLOWED_CHAT_IDS', False),
-    ('Telegram allowed user IDs', 'STUDIO_TELEGRAM_ALLOWED_USER_IDS', False),
+    ('Studio Telegram bot token (new bot)', 'STUDIO_TELEGRAM_BOT_TOKEN', False),
     ('YouTube Data API key (discovery)', 'YOUTUBE_API_KEY', False),
-    ('Bible API key (NIV via API.Bible)', 'BIBLE_API_KEY', False),
-    ('Hadith API key (sunnah.com)', 'SUNNAH_API_KEY', False),
     ('Higgsfield API key (images, Phase 3)', 'HIGGSFIELD_API_KEY', False),
     ('Google Cloud project (TTS, Phase 3)', 'GOOGLE_CLOUD_PROJECT', False),
     ('Google service account file (TTS, Phase 3)', 'GOOGLE_APPLICATION_CREDENTIALS', False),
@@ -70,10 +65,20 @@ def cmd_readiness(_a) -> int:
             print(f'  Router {m:<26} -> {r.get("provider")}/{r.get("model")} (source {r.get("source")})')
     except Exception as e:
         print(f'  Router check failed: {config.redact(e)}')
+    u, c = config.telegram_allowed('user'), config.telegram_allowed('chat')
+    src = 'STUDIO_TELEGRAM_ALLOWED_* override' if config.get('STUDIO_TELEGRAM_ALLOWED_CHAT_IDS') else \
+        f'reused existing TELEGRAM_CHAT_ID ({config.telegram_id_source()})'
+    print(f'  Telegram allowlist: {len(u)} user id(s), {len(c)} chat id(s) - {src if c else "NOT FOUND"}')
+    try:
+        import model_router
+        for m in ('content_web_research', 'content_web_verifier'):
+            r = model_router.resolve_module(m, 'personal')
+            print(f'  Web search {m:<22} -> {r.get("provider")}/{r.get("model")} (OpenAI Responses web_search)')
+    except Exception as e:
+        print(f'  Web search check failed: {config.redact(e)}')
     for label, fn in (('quran.com', lambda: sources.quran('34:12')),
                       ('Ibn Kathir tafsir', lambda: sources.tafsir_ibn_kathir('21:81', focus='wood')),
-                      ('Sefaria', lambda: sources.sefaria('1 Chronicles 22:3')),
-                      ('Bible (fallback WEB)', lambda: sources.bible('Matthew 12:42'))):
+                      ('Sefaria', lambda: sources.sefaria('1 Chronicles 22:3'))):
         r = fn()
         print(f'  Source {label:<22} {r["status"]}' + (f' ({r.get("note")})' if r.get('note') else ''))
     tok = config.REPO / '.agent' / 'workspaces' / 'personal' / 'token_drive.json'
@@ -95,7 +100,7 @@ def _print_cost(conn, run_id):
     return total
 
 
-def run_episode(conn, path: str, *, max_cycles: int, executor=None, out=print) -> dict:
+def run_episode(conn, path: str, *, max_cycles: int, executor=None, web_executor=None, out=print) -> dict:
     script = episode_import.import_docx(path)
     run_id = uuid.uuid4().hex[:12]
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
@@ -116,14 +121,14 @@ def run_episode(conn, path: str, *, max_cycles: int, executor=None, out=print) -
         sm.transition(conn, job_id, 'RESEARCHING', reason='start research')
         art = artifacts.save(conn, job_id, 'script', script)
         for cycle in range(1, max_cycles + 1):
-            brief = research.run(conn, script, job_id=job_id, run_id=run_id, executor=executor)
+            brief = research.run(conn, script, job_id=job_id, run_id=run_id, executor=executor, web_executor=web_executor)
             artifacts.save(conn, job_id, 'brief', brief, parent_id=art['id'])
             out(f'  cycle {cycle}: research {len(brief["claims"])} claims, '
                 f'{sum(1 for c in brief["claims"] if c["evidence"]["status"] == "fetched")} fetched, '
-                f'{brief["grounded_queries"]} grounded queries')
+                f'{brief["web_searches"]} web searches')
             sm.transition(conn, job_id, 'SCRIPT_DRAFT', reason=f'script v{art["version"]}')
             sm.transition(conn, job_id, 'SCRIPT_QA', reason=f'qa cycle {cycle}')
-            evidence = reviewer.verify(conn, brief['claims'], job_id=job_id, run_id=run_id)
+            evidence = reviewer.verify(conn, brief['claims'], job_id=job_id, run_id=run_id, web_executor=web_executor)
             qa = reviewer.review(conn, script, brief['claims'], evidence, job_id=job_id, run_id=run_id, executor=executor)
             qa_art = artifacts.save(conn, job_id, 'qa_report', qa, parent_id=art['id'])
             conn.execute('INSERT INTO qa_result(job_id, artifact_id, cycle, reviewer_model, total_score, scores_json, '

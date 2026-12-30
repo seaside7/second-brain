@@ -3,7 +3,7 @@
 _Status: DRAFT for owner approval - 2026-12-30. Nothing implemented, installed, deployed, connected or billed yet._
 _Source brief: "AI Content Studio - Claude Second Brain Implementation Prompt" (PDF, 30 Dec 2026)._
 
-**Owner decisions (2026-12-30):** render on the owner's Windows PC (D2); research via Gemini API with Google Search grounding on the existing Google Cloud project, no extra search subscription (D3); independent reviewer = OpenAI `gpt-5.6-sol` with its own source verification (D4); new dedicated Telegram bot (D5). Still open: D1, D6-D9.
+**Owner decisions (2026-12-30, revised same day):** keep it simple, reuse existing integrations, no extra API subscriptions. Render on the owner's Windows PC (D2). Research, history, archaeology, Bible (OT/NT) and hadith references via the **existing OpenAI integration with web search** - no Gemini, no API.Bible, no hadith API (D3, D8). Independent reviewer = existing OpenAI `gpt-5.6-sol`, judging factual accuracy, storytelling, engagement potential and duration (D4). Telegram: new dedicated bot token only; the existing private chat ID (= user ID) is reused, user + chat checks kept (D5). Storage on Google Drive, finals kept indefinitely (D6). Channels Ancient Unveiled / Tabir Peradaban, YouTube first (D7). Budget Rp1.5m/month ceiling, Rp75k per Short, Rp10k per test run (D9).
 
 ---
 
@@ -20,12 +20,12 @@ _Source brief: "AI Content Studio - Claude Second Brain Implementation Prompt" (
 | Storage | Per-skill SQLite in `.agent/workspaces/personal/state/` (WAL, `ensure_tables` + guarded `ALTER` migrations), gitignored state, manual `.bak` backups. | `.agent/workspaces/personal/state/content_studio.db`; media cache in `.../state/studio_media/` with retention; final masters in private object storage. |
 | Memory | knowledge-store (`knowledge_store.py add/search`, markdown per category per workspace), `.agent/brain/`, decision-log, outcomes-loop. | Video-level facts stay in the studio DB; distilled, durable learnings (hypotheses, experiment outcomes) written to the **personal** knowledge store via `knowledge_store.py add` (categories `lessons` / `decisions`). |
 | Secrets | `.agent/workspaces/<ws>/*.env`, `token_*.json`, `workspace_resolver.py` (`ctx.load_env`, `ctx.token`), skill `token.env` + `token.env.example`; `harness-health --full` checks tokens. | `.agent/skills/content-studio/token.env` (gitignored) + committed `token.env.example`; per-channel OAuth tokens as `token_youtube_<channel>.json` in `personal/`; readiness command `studio.py readiness`. |
-| Media | ffmpeg only in meeting-recorder (`resolve_ffmpeg()` pattern). No TTS, no YouTube, no video code. `gemini-image/generate.py` (Imagen / gemini-3-pro-image). | Reuse `resolve_ffmpeg()` and `gemini-image` (images/thumbnails). TTS, assembly, video QA and publishing are new. |
+| Media | ffmpeg only in meeting-recorder (`resolve_ffmpeg()` pattern). No TTS, no YouTube, no video code. `gemini-image/generate.py` (Imagen / gemini-3-pro-image). | Reuse `resolve_ffmpeg()` on the PC render worker. Images/animated shots via Higgsfield (owner's key); `gemini-image` stays an optional alternative. TTS, assembly, video QA and publishing are new. |
 | Requirements logging | `docs/requirements/<menu>.md` from `_template.md`, append-only Change Requests, commit + VPS pull. | New `docs/requirements/content-studio.md` + README row when Phase 1 starts. |
 
 **Constraints found**
 - **VPS is small**: 2 vCPU, 1.9 GiB RAM (≈0.8 GiB free), 7.1 GB disk free (82% used), **no ffmpeg**. Fine for discovery, research, scripting, the bot and the dashboard; **not suitable for video rendering** at any volume (see decision D2).
-- No web-search API exists in the repo. **Decided (D3):** Gemini API with Google Search grounding (`gemini-2.5-flash` is already in `config/model_catalog.json`), on the existing Google Cloud project.
+- The model router had no web search (Chat Completions only). **Decided (D3):** reuse `OPENAI_API_KEY` with the OpenAI Responses API `web_search` tool, added to the router as `openai_call.web_search()` + `model_router.execute_web_search()` and modules `content_web_research` (gpt-5.6-luna) / `content_web_verifier` (gpt-5.6-terra). Verified with a live probe on 2026-12-30 (returned the 2023 Saqqara Bird study with its DOI, about Rp 220).
 - The Anthropic API is not a gateway provider; Claude is only reachable through the local CLI (absent on the VPS).
 - **YouTube**: videos uploaded through an unverified API project are locked to *private* until the project passes Google's API compliance audit. Plan the audit (or manual upload fallback) before Phase 4.
 - **Meta**: Page publishing needs `pages_manage_posts` / `pages_read_engagement`; development mode works for Pages you admin, broader use needs App Review. Verify at Phase 4.
@@ -45,9 +45,9 @@ _Source brief: "AI Content Studio - Claude Second Brain Implementation Prompt" (
         +---+-----------+------------+-----------+------------+
             |           |            |           |            |
      model_router   source APIs   providers   object store   content_studio.db
-     (execute)      (Quran,       (Google TTS, (GCS private, (jobs, artifacts,
+     (execute)      (Quran,       (Google TTS, (Google Drive, (jobs, artifacts,
                     Sefaria,      Imagen,      signed URLs)   approvals, costs,
-                    Bible, web)   Runway*)                    metrics, audit)
+                    OpenAI web)   Higgsfield)                    metrics, audit)
                                                                    |
                           second-brain-dashboard: Studio tab  <----+  (read + owner actions)
                           knowledge store: distilled learnings
@@ -59,9 +59,9 @@ _Source brief: "AI Content Studio - Claude Second Brain Implementation Prompt" (
 2. **Separate service for the pipeline.** Dashboard restarts (frequent) never kill a running job; jobs resume from the last committed stage. Tradeoff: one more systemd unit to deploy.
 3. **SQLite state machine, not an external queue.** One worker process, row-level `claim` with lease timeouts, idempotency keys per stage and per publish. Enough for a few videos per day; no Redis/Celery dependency.
 4. **Content-addressed artifacts.** Every script, brief, asset and render is stored with a SHA-256; approvals bind to `(job_id, artifact_version, content_hash, telegram_user_id)`. Any material edit produces a new version -> old approval no longer matches.
-5. **Independent reviewer.** Writer = cost-efficient model (default `deepseek-chat`); reviewer = different provider and higher reasoning (default `gpt-5.6-sol`, or Claude if D4 is chosen), separate prompt, gets the evidence ledger, not the writer's reasoning. Max 3 automated revision cycles, then human escalation.
-6. **Research = structured primary-text APIs + Gemini Google Search grounding (D3).** Grounded calls return the source URLs Gemini used; each URL is stored in the evidence ledger with the fetched excerpt. Model, max grounded queries per job and per day are configurable; grounding is billed by Google beyond the free allowance, so every grounded call writes a `usage_event` and reserves budget. Primary-text sources: Quran (quran.com API), Tanakh/Talmud (Sefaria API, free), Bible (a licensed Bible API with named translation), hadith (sunnah.com API needs a key / or manual locator verification), tafsir (quran.com tafsir endpoints include Ibn Kathir). Every claim stores the locator and the exact excerpt fetched, so the reviewer verifies against fetched text, never model memory.
-   **Independent reviewer verification:** the reviewer (`gpt-5.6-sol`) never trusts the writer's ledger alone. A separate verification step re-fetches each cited scripture locator from the source API and runs its **own** grounded searches (separate prompt, separate query budget, configurable model) for historical/archaeological claims; claims it cannot independently confirm are marked unresolved and escalate to you.
+5. **Independent reviewer.** Writer = cost-efficient model (`deepseek-chat`); reviewer = existing OpenAI `gpt-5.6-sol` (different provider, no DeepSeek fallback, no emergency leg), separate prompt, sees only the verifier's evidence. Max 3 automated revision cycles, then human escalation.
+6. **Research = free primary-text APIs + OpenAI web search (D3, D8).** Quran + Ibn Kathir (quran.com) and Tanakh/Talmud (Sefaria) are fetched verbatim. Bible (OT/NT, NIV named as preferred translation, narration paraphrased), hadith (collection, number, grading), history, archaeology and museum claims go through `content_web_research`: each answer must give a verdict (verified / partially verified / disputed / speculative / not found), the source, translation or edition, a URL and the fact-vs-account-vs-interpretation-vs-speculation distinction. A source the model lists but the search tool never returned is discarded. Calls are capped per job and per day and budgeted (tokens + an estimated per-search fee).
+   **Independent reviewer verification:** the reviewer (`gpt-5.6-sol`) never trusts the research ledger. A separate verifier re-fetches each scripture locator from the source API and runs its **own** OpenAI web searches through `content_web_verifier` (separate prompt, separate call budget, told to look for conflicting evidence); claims it cannot independently confirm are marked unresolved and escalate to you. The reviewer then scores factual accuracy, sources, faith sensitivity, storytelling, engagement potential, originality, duration fit, language, title alignment and localization parity; estimated narration over 180 s is a deterministic hard fail.
 8. **Rendering on your Windows PC (D2).** A small render worker runs on the PC (manually or as a scheduled task). It reaches the studio API through the existing SSH tunnel (`ssh -N -L 3737:127.0.0.1:3737 ...`), claims jobs in `APPROVED_FOR_PRODUCTION`/`ASSEMBLING` with a lease, downloads assets from the private bucket, renders with local FFmpeg, uploads the result and reports back. If the PC is off, jobs simply wait (lease expiry makes a half-done render safe to retry). The VPS never runs FFmpeg.
 9. **Dry-run by default everywhere.** Providers have `mock` adapters; `PUBLISH_ENABLED=false`, `PAID_GENERATION_ENABLED=false` until you switch them on.
 
@@ -86,10 +86,10 @@ _Source brief: "AI Content Studio - Claude Second Brain Implementation Prompt" (
     agents/writer.py             script, hooks, titles, thumbnail concepts, scene plan
     agents/reviewer.py           independent script QA (scores + hard fails)
     agents/localizer.py          EN <-> ID with qualification-preservation check
-    sources/{quran,sefaria,bible,hadith}.py      primary-text fetchers
-    sources/grounded_search.py   Gemini + Google Search grounding (research and reviewer verification)
-    agents/verifier.py           reviewer's independent re-fetch + grounded checks
-    providers/{tts_google,image_gemini,video_runway,storage_gcs}.py + mock_*.py
+    sources.py                   quran.com (Quran, Ibn Kathir), Sefaria (Tanakh, Talmud) - free, keyless
+    research.web_check()         OpenAI web search via model_router.execute_web_search (Bible, hadith, history, archaeology)
+    reviewer.verify()            reviewer's independent re-fetch + its own web searches (content_web_verifier)
+    providers/{tts_google,image_higgsfield,video_higgsfield,storage_drive}.py + mock_*.py   (Phase 3)
     media/{assemble.py,video_qa.py}               ffmpeg pipeline + checks (run on the PC)
     render_worker.py             Windows PC worker: claim via SSH tunnel, render, upload, report
     publish/{youtube.py,meta.py}                  dry-run first, reconcile-before-retry
@@ -138,18 +138,18 @@ Migration: new DB, nothing to backfill. Rollback = stop service, remove tab entr
 |---|---|---|---|
 | LLM writer / reviewer | research, script, QA | existing `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` (gateway) | **Available** (used by the dashboard). Confirm OK to bill content work to them. |
 | YouTube Data API (read) | discovery | `YOUTUBE_API_KEY` | **Missing** - you add. Free quota 10,000 units/day. |
-| Telegram private bot | gates, alerts | `STUDIO_TELEGRAM_BOT_TOKEN`, `STUDIO_TELEGRAM_ALLOWED_CHAT_IDS`, `STUDIO_TELEGRAM_ALLOWED_USER_IDS` | **Missing** - create via @BotFather. |
+| Telegram private bot | gates, alerts | `STUDIO_TELEGRAM_BOT_TOKEN` (new, **set**); allowlists reuse the existing private `TELEGRAM_CHAT_ID` (= user ID) from trading-brain `.env` (only that value is read), overridable with `STUDIO_TELEGRAM_ALLOWED_*` | Token set; open the new bot in Telegram and press Start once so it may message you. |
 | Quran / tafsir | research | none (quran.com public API) | Ready (verify terms). |
 | Tanakh / Talmud | research | none (Sefaria API) | Ready (verify terms). |
-| Bible | research | `BIBLE_API_KEY` (if API.Bible) | **Decision** (translation licence). |
-| Hadith | research | `SUNNAH_API_KEY` | **Missing / decision**. |
-| Gemini + Google Search grounding | research + reviewer verification | `GEMINI_API_KEY` (from the existing Google Cloud project), `RESEARCH_MODEL`, `VERIFY_MODEL`, `GROUNDING_MAX_QUERIES_PER_JOB`, `GROUNDING_MAX_QUERIES_PER_DAY` | **Decided**; key to be confirmed as personal; verify grounding pricing/free allowance. |
+| Bible (OT/NT) | research | none - OpenAI web search, NIV named as preferred translation, narration paraphrased | Ready (D8). |
+| Hadith | research | none - OpenAI web search (collection, number, grading; authentic collections only) | Ready. |
+| OpenAI web search | research + reviewer verification | existing `OPENAI_API_KEY`; models on router modules `content_web_research` / `content_web_verifier`; `WEB_SEARCH_MAX_CALLS_PER_JOB/DAY`, `WEB_SEARCH_PRICE_USD_PER_CALL` | **Ready** (live probe OK). Verify the per-search fee against billing. |
 | FFmpeg on Windows PC | rendering | none (local `ffmpeg.exe` path `FFMPEG_PATH`) | **Missing** - install on the PC at Phase 3. |
 | Google Cloud TTS | narration | `GOOGLE_CLOUD_PROJECT` + service-account JSON path (`GOOGLE_APPLICATION_CREDENTIALS`), `GOOGLE_TTS_VOICE_EN`, `GOOGLE_TTS_VOICE_ID` | You say registered; **unverified** - readiness check in Phase 0. |
-| Image generation | scenes, thumbnails | existing `gemini-image/token.env` (`GEMINI_API_KEY`) or new | Skill exists; **confirm it is a personal key**. |
+| Image generation | scenes, thumbnails | `HIGGSFIELD_API_KEY` (+ secret if issued) | Key **set**; adapter Phase 3. |
 | Video generation | key animated shots | `RUNWAYML_API_SECRET` | Optional, Phase 3+, **off** by default. |
 | ElevenLabs | alt voice | `ELEVENLABS_API_KEY` | Optional, never routed without your approval. |
-| Object storage | masters, previews | `GCS_BUCKET_NAME` + same service account | **Missing**. |
+| Storage | finals, scripts, thumbnails, QA reports, previews | existing personal `token_drive.json`; `DRIVE_FOLDER_ID` | Folder chosen (D6); adapter Phase 3. |
 | YouTube upload + Analytics | publish, KPIs | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, per-channel `token_youtube_<channel>.json` | **Missing**; audit needed for public uploads. |
 | Meta Graph | FB Page publish + insights | `META_APP_ID`, `META_APP_SECRET`, page token refs | **Missing**; App Review check. |
 | Budget | all paid calls | `MAX_MONTHLY_BUDGET_IDR=1500000`, `MAX_JOB_COST_IDR`, `USD_IDR_RATE`, `PUBLISH_ENABLED=false`, `PAID_GENERATION_ENABLED=false` | Placeholders prepared. |
@@ -185,20 +185,20 @@ Rough effort in focused working sessions (one session ≈ a few hours with me):
 | 0 | DB schema, state machine, runner skeleton, readiness command, token template, requirements doc | 1-2 sessions |
 | 1 | discovery (read-only), research + source fetchers, writer, reviewer, localizer, fixtures + tests | 3-5 sessions |
 | 2 | private bot, Gate 1, revisions, budget gates, studio service | 2-3 sessions |
-| 3 | TTS, image, ffmpeg assembly, video QA, Gate 2, GCS previews | 4-6 sessions |
+| 3 | TTS, Higgsfield images, ffmpeg assembly on the PC, video QA, Gate 2, Drive previews | 4-6 sessions |
 | 4 | YouTube/Meta publish in dry-run, test channel, enablement | 2-3 sessions (+ Google audit wait) |
 | 5 | analytics, Studio dashboard views, finance, learning loop | 3-5 sessions |
 
 **Decisions needed (see questions in chat)**
-- **D1** Companion brainstorm document (editorial guidelines) - where is it?
+- ~~D1~~ Reference docs in `docs/content-studio/docs/` (strategy, implementation prompt, Episode 001 script).
 - ~~D2~~ Decided: Windows PC render worker.
-- ~~D3~~ Decided: Gemini API + Google Search grounding, existing Google Cloud project, configurable model and search limits.
-- ~~D4~~ Decided: OpenAI `gpt-5.6-sol` reviewer with independent source verification.
-- ~~D5~~ Decided: new dedicated Telegram bot.
-- **D6** Retention of final masters and object storage choice (GCS assumed).
-- **D7** Channels: do the 2 YouTube channels and 2 FB pages exist yet, and their names?
-- **D8** Bible translation(s) to cite (licence) and hadith source.
-- **D9** Budget: confirm Rp 1.5m/month pilot and a per-job cap (suggest Rp 75k per Short incl. both languages).
+- ~~D3~~ Decided (revised): OpenAI web search via the existing integration; no Gemini.
+- ~~D4~~ Decided: OpenAI `gpt-5.6-sol` reviewer (accuracy, storytelling, engagement, duration) with independent verification.
+- ~~D5~~ Decided: new dedicated bot token; existing private chat ID reused for user + chat checks.
+- ~~D6~~ Decided: Google Drive folder; finals, scripts, thumbnails and QA reports kept indefinitely; temp retention configurable.
+- ~~D7~~ Decided: Ancient Unveiled (@AncientUnveiledTV) EN, Tabir Peradaban ID; Facebook later; channel IDs verified at OAuth.
+- ~~D8~~ Decided: no Bible/hadith APIs; OpenAI web research names the source and translation (NIV preferred), narration paraphrased.
+- ~~D9~~ Decided: Rp1.5m/month ceiling, Rp75k per original Short (both languages), Rp10k per test run; caps are ceilings, not targets.
 
 ---
 
@@ -206,7 +206,7 @@ Rough effort in focused working sessions (one session ≈ a few hours with me):
 
 "Script-to-Gate-1 dry run", no paid media, no publishing:
 1. Manual topic (the Daud/Sulaiman example) or a fixture discovery shortlist (YouTube read-only if a key is present).
-2. Research brief using free primary-text APIs (Quran + Ibn Kathir tafsir, Sefaria for 1 Chronicles 22:3 / 1 Kings 7, Bible API for Matthew 12:42 / Luke 11:31) plus a capped number of Gemini grounded searches for the airplane-like ornament claims, evidence ledger + category log.
+2. Research brief using free primary-text APIs (Quran + Ibn Kathir tafsir, Sefaria for Tanakh) plus capped OpenAI web searches for the Bible references (1 Chronicles 22:3, 1 Kings 7:13-47, Matthew 12:42, Luke 11:31) and the artifact claims (Saqqara Bird, Colombian ornaments, Wedge of Aiud), evidence ledger + category log.
 3. Writer drafts a 45-60 s Short in EN + ID with scene plan and titles.
 4. Independent reviewer (`gpt-5.6-sol`) re-verifies sources on its own and scores it; up to 3 revision cycles.
 5. Gate 1 card sent to your private Telegram bot (or printed to console if no bot token yet); approve/reject/revise recorded and hash-bound.

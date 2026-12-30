@@ -578,6 +578,26 @@ MODULES = {
         "fallback": ("openai", "gpt-5.6-terra"),
         "emergency": False,
     },
+    # Web-search modules run only through execute_web_search() (OpenAI Responses
+    # API + web_search tool, same OPENAI_API_KEY). OpenAI models only.
+    "content_web_research": {
+        "label": "Content Studio - Web Research",
+        "purpose": "Web research for history, archaeology, Bible and hadith references",
+        "workspace": "personal",
+        "capability": CAP_TEXT,
+        "defaults": {"provider": "openai", "model": "gpt-5.6-luna"},
+        "fallback": ("openai", "gpt-5.6-terra"),
+        "emergency": False,
+    },
+    "content_web_verifier": {
+        "label": "Content Studio - Web Verifier",
+        "purpose": "Reviewer's independent web fact-check (separate prompt + budget)",
+        "workspace": "personal",
+        "capability": CAP_TEXT,
+        "defaults": {"provider": "openai", "model": "gpt-5.6-terra"},
+        "fallback": ("openai", "gpt-5.6-sol"),
+        "emergency": False,
+    },
     "news_chat": {
         "label": "News Chat",
         "purpose": "Ask AI about a news story (below My take)",
@@ -1239,6 +1259,44 @@ def execute(module_id, workspace="personal", prompt="", system=None,
     return False, "", {"reason": last_reason, "provider": r["provider"],
                        "model": r["model"], "source": r["source"],
                        "backend": "none", "fallback_events": fallback_events}
+
+
+def execute_web_search(module_id, workspace="personal", prompt="", system=None,
+                       max_tokens=2000, timeout=180):
+    """Web-search variant of execute(): OpenAI Responses API with the built-in
+    web_search tool. Honors the module's resolved model + fallback, but only
+    OpenAI legs are tried (other providers have no web_search). Returns
+    (ok, text, meta); meta adds `citations` and `web_searches`."""
+    r = resolve_module(module_id, workspace)
+    if not r.get("enabled", True):
+        return False, "", {"reason": "module disabled in settings"}
+    chain = [(r.get("provider"), r.get("model"), "primary")]
+    if r.get("fallback") and r["fallback"].get("provider"):
+        chain.append((r["fallback"]["provider"], r["fallback"]["model"], "fallback"))
+    chain = [c for c in chain if c[0] == "openai" and c[1]]
+    if not chain:
+        return False, "", {"reason": "web search needs an OpenAI model for %s" % module_id}
+    oa = _import_provider("openai_call")
+    if oa is None or not hasattr(oa, "web_search"):
+        return False, "", {"reason": "openai_call.web_search unavailable"}
+    events, last = [], None
+    for provider, model, leg in chain:
+        ok, text, meta = oa.web_search(prompt, model=model, system=system,
+                                       max_tokens=max_tokens, timeout=timeout)
+        tokens = {k: meta.get(k, 0) for k in ("input_tokens", "output_tokens", "total_tokens")}
+        if ok:
+            meta.update({"module": module_id, "source": r.get("source"), "provider": provider,
+                         "model": meta.get("model") or model, "fallback_events": events,
+                         "tokens": tokens})
+            log_call(r["workspace"], module_id, "%s/%s" % (provider, model),
+                     "web_search resolved=%s" % r.get("source"), True, tokens,
+                     events or None, None, None)
+            return ok, text, meta
+        last = meta.get("reason") or "web search failed"
+        events.append({"from_model": "%s/%s" % (provider, model), "reason": last[:200], "leg": leg})
+    log_call(r["workspace"], module_id, "%s/%s" % chain[0][:2], "web_search", False, None,
+             events or None, (last or "")[:300], None)
+    return False, "", {"reason": last, "fallback_events": events}
 
 
 def _provider_call(provider, model, prompt, system, max_tokens, temperature, timeout):

@@ -110,6 +110,46 @@ def call(conn, module: str, prompt: str, *, system: str | None = None, max_token
                   'input_tokens': it, 'output_tokens': ot}
 
 
+def _default_web_executor(module, prompt, system, max_tokens, timeout):
+    import model_router
+    return model_router.execute_web_search(module, workspace='personal', prompt=prompt, system=system,
+                                           max_tokens=max_tokens, timeout=timeout)
+
+
+def web_call(conn, module: str, prompt: str, *, system: str | None = None, max_tokens: int = 1500,
+             timeout: int = 180, job_id=None, run_id=None, stage=None, executor: Callable | None = None,
+             model_hint: str | None = None) -> tuple[str, dict]:
+    """Budgeted OpenAI web search (Responses API web_search tool via model_router).
+    Cost = tokens (search results count as input) x model price + a per-search fee
+    (WEB_SEARCH_PRICE_USD_PER_CALL, an estimate until verified against billing)."""
+    model = model_hint or _resolved_model(module)
+    fee = config.get_float('WEB_SEARCH_PRICE_USD_PER_CALL')
+    est = cost_usd(model, 12000, max_tokens) + 2 * fee        # results add ~8-12k input tokens
+    res_id = budget.reserve(conn, provider=f'web:{module}', amount_idr=budget.usd_to_idr(est),
+                            job_id=job_id, run_id=run_id)
+    ex = executor or _default_web_executor
+    try:
+        ok, text, meta = ex(module, prompt, system, max_tokens, timeout)
+    except Exception as e:
+        budget.release(conn, res_id)
+        raise LLMError(config.redact(f'{module}: {e}'))
+    if not ok:
+        budget.release(conn, res_id)
+        raise LLMError(config.redact(f'{module}: {meta.get("reason") or "web search failed"}'))
+    tok = meta.get('tokens') or {k: meta.get(k) for k in ('input_tokens', 'output_tokens')}
+    used_model = meta.get('model') or model
+    it, ot = int(tok.get('input_tokens') or 0), int(tok.get('output_tokens') or 0)
+    searches = int(meta.get('web_searches') or 0)
+    actual = cost_usd(used_model, it, ot) + searches * fee
+    budget.settle(conn, res_id, budget.usd_to_idr(actual))
+    budget.record_usage(conn, provider='openai-web-search', model=used_model,
+                        units={'input_tokens': it, 'output_tokens': ot, 'web_searches': searches},
+                        cost_usd=actual, kind='actual' if (it or ot) else 'estimate',
+                        job_id=job_id, run_id=run_id, stage=stage)
+    return text, {'model': used_model, 'cost_usd': actual, 'cost_idr': budget.usd_to_idr(actual),
+                  'citations': meta.get('citations') or [], 'web_searches': searches}
+
+
 def parse_json(text: str):
     """Pull the first JSON object/array out of a model reply (tolerates fences)."""
     s = text.strip()

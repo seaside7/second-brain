@@ -40,15 +40,17 @@ DEFAULTS = {
     'BUDGET_ALERT_THRESHOLDS': '50,80,100',
     'QA_PASS_SCORE': '85',
     'QA_MAX_CYCLES': '3',
-    'RESEARCH_MODEL': 'gemini-2.5-flash',
-    'VERIFY_MODEL': 'gemini-2.5-flash',
-    'GROUNDING_MAX_QUERIES_PER_JOB': '8',
-    'GROUNDING_MAX_QUERIES_PER_DAY': '40',
-    'GROUNDING_PRICE_USD_PER_QUERY': '0.035',   # conservative estimate until verified
+    # OpenAI web search (Responses API web_search tool via model_router; models are
+    # set on router modules content_web_research / content_web_verifier)
+    'WEB_SEARCH_MAX_CALLS_PER_JOB': '30',
+    'WEB_SEARCH_MAX_CALLS_PER_DAY': '120',
+    'WEB_SEARCH_PRICE_USD_PER_CALL': '0.01',    # estimate until verified against OpenAI billing
+    'BIBLE_PREFERRED_TRANSLATION': 'NIV',       # named in web research; narration is paraphrased
     'QURAN_TRANSLATION_ID': '20',               # Saheeh International (quran.com)
     'TAFSIR_IBN_KATHIR_ID': '169',              # Ibn Kathir (Abridged), English
-    'BIBLE_RESEARCH_TRANSLATION': 'NIV',
-    'BIBLE_FALLBACK_TRANSLATION': 'web',        # World English Bible, public domain
+    'NARRATION_WPM': '130',
+    'MAX_DURATION_SECONDS': '180',
+    'NARRATION_PAUSE_SECONDS': '6',
     'DRIVE_FOLDER_ID': '1F8UTtH8wHHJu3mNNDNc5vJtSM8XbJRHf',
     'TEMP_ASSET_RETENTION_DAYS': '30',
 }
@@ -98,6 +100,35 @@ def flag(name: str) -> bool:
 
 def has(name: str) -> bool:
     return bool(os.environ.get(name))
+
+
+# ── Telegram allowlists ─────────────────────────────────────────────────
+# Reuse the owner's existing private chat ID (trading-brain .env TELEGRAM_CHAT_ID,
+# or second-brain TELEGRAM_CHAT_ID / DEV_TELEGRAM_CHAT_ID). Only that one value is
+# read from the other file; its bot token is never read. For a private chat the
+# chat ID equals the user ID, so it fills both allowlists. Explicit
+# STUDIO_TELEGRAM_ALLOWED_* values override.
+def telegram_id_source() -> Path:
+    return Path(get('TELEGRAM_ID_SOURCE_ENV') or REPO.parent / 'trading-brain' / '.env')
+
+
+def _existing_chat_id() -> str:
+    for name in ('TELEGRAM_CHAT_ID', 'DEV_TELEGRAM_CHAT_ID'):
+        if os.environ.get(name):
+            return os.environ[name].strip()
+    return (_parse_env(telegram_id_source()).get('TELEGRAM_CHAT_ID') or '').strip()
+
+
+def telegram_allowed(kind: str) -> set[str]:
+    explicit = get(f'STUDIO_TELEGRAM_ALLOWED_{kind.upper()}_IDS')
+    if explicit:
+        return {x.strip() for x in explicit.split(',') if x.strip()}
+    cid = _existing_chat_id()
+    if not cid:
+        return set()
+    if kind == 'user' and not cid.isdigit():      # a group chat ID is not a user ID
+        return set()
+    return {cid}
 
 
 def secret_values() -> list[str]:
