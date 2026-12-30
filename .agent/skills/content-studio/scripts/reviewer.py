@@ -58,8 +58,8 @@ Rules you enforce:
 - Reject misattributed verses, fabricated interfaith parallels, unverified claims stated as fact, misleading certainty, copied expression.
 - Both languages must keep the same qualifications (no certainty added or lost in translation).
 - Titles must not promise a conclusion the evidence does not support. No direct depiction of prophets in the scene plan.
-- Storytelling: clear arc, strong hook in the first 3 seconds, progressive revelation, satisfying payoff, open question that
-  stays faithful to the evidence. Engagement potential: would an international viewer keep watching and comment, without
+- Storytelling and hook quality: clear arc, strong hook in the first 3 seconds, progressive revelation, satisfying payoff, open question that
+  stays faithful to the evidence. Engagement / audience retention potential: would an international viewer keep watching to the end and comment, without
   clickbait or misleading promises? Duration: each language must fit {max_s} s (estimated: {durations}).
 
 Hard-fail types (any one blocks production regardless of score): {hard_fails}
@@ -95,15 +95,25 @@ INDEPENDENT VERIFIER EVIDENCE:
 
 
 def verify(conn, claims: list[dict], *, job_id, run_id, web_executor=None) -> list[dict]:
+    """Independent verification: re-fetch every scripture locator; batch-check the
+    rest with the verifier's own web module, prompt, cache scope and call budget."""
     conn.execute("DELETE FROM evidence_reference WHERE job_id=? AND fetched_by='verifier'", (job_id,))
     used = {'n': 0}
-    out = []
+    results, web_claims = {}, []
     for c in claims:
         r = sources.fetch(c['source_type'], c['locator'], focus=c.get('focus_term') or None) if c['locator'] else {'status': 'web'}
         if r['status'] == 'web':
-            r = research.web_check(conn, c, module='content_web_verifier', job_id=job_id, run_id=run_id,
-                                   stage='verify_web', used=used, web_executor=web_executor,
-                                   extra='\nSearch independently; do not assume the claim is true. Look for conflicting evidence.')
+            web_claims.append(c)
+        else:
+            results[c['claim_key']] = r
+    results.update(research.batch_web_check(
+        conn, web_claims, module='content_web_verifier', scope='verifier', job_id=job_id, run_id=run_id,
+        stage='verify_web', used=used, web_executor=web_executor,
+        extra='You are an independent verifier. Do not assume any claim is true; look for conflicting evidence '
+              'and for misattributed references.'))
+    out = []
+    for c in claims:
+        r = results[c['claim_key']]
         research.store_evidence(conn, job_id, c['claim_key'], r, 'verifier')
         out.append({'claim_key': c['claim_key'], 'source_type': c['source_type'], 'locator': c['locator'],
                     'status': r['status'], 'edition': r.get('edition'), 'url': r.get('url'),

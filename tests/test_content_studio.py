@@ -1,5 +1,6 @@
 """AI Content Studio - Phase 1 tests (no network, no paid calls)."""
 import json
+import re
 import os
 import sys
 import tempfile
@@ -264,11 +265,13 @@ class TestDryRunPipeline(Base):
                                                      else orig_fetch(st, loc, focus))
         web_calls = []
 
-        def web(module, prompt, system, max_tokens, timeout):
+        def web(module, prompt, system, max_tokens, timeout, max_tool_calls=None):
             web_calls.append(module)
-            return True, json.dumps({'verdict': 'verified', 'finding': 'fixture', 'distinction': 'x',
-                                     'sources': [{'url': 'https://doi.org/10.2478/ama-2023-0046', 'title': 't',
-                                                  'type': 'peer_reviewed'}]}), \
+            keys = sorted(set(re.findall(r'\b(C\d\d)\b', prompt)))
+            return True, json.dumps({'results': [{'claim_key': k, 'verdict': 'verified', 'finding': 'fixture',
+                                                  'distinction': 'x', 'sources': [{'url': 'https://doi.org/10.2478/ama-2023-0046',
+                                                                                   'title': 't', 'type': 'peer_reviewed'}]}
+                                                 for k in keys]}), \
                 {'input_tokens': 9000, 'output_tokens': 200, 'web_searches': 1, 'model': 'gpt-5.6-luna',
                  'citations': [{'url': 'https://doi.org/10.2478/ama-2023-0046'}]}
         try:
@@ -351,19 +354,19 @@ class TestWebAndTelegramReuse(Base):
     def test_web_source_not_returned_by_search_is_not_trusted(self):
         import research
 
-        def web(*a):
-            return True, json.dumps({'verdict': 'verified', 'finding': 'f',
-                                     'sources': [{'url': 'https://made-up.example/paper'}]}), \
+        def web(*a, **kw):
+            return True, json.dumps({'results': [{'claim_key': 'C1', 'verdict': 'verified', 'finding': 'f',
+                                                  'sources': [{'url': 'https://made-up.example/paper'}]}]}), \
                 {'input_tokens': 100, 'output_tokens': 10, 'web_searches': 1, 'model': 'gpt-5.6-luna',
                  'citations': [{'url': 'https://real.example/page'}]}
         r = research.web_check(self.conn, {'claim_key': 'C1', 'text': 'x', 'source_type': 'web', 'locator': ''},
                                module='content_web_research', job_id=None, run_id='wb', stage='t', used={},
                                web_executor=web)
-        self.assertNotIn('made-up.example', r['url'])
-        self.assertIn('real.example', r['url'])
+        self.assertNotIn('made-up.example', r.get('url') or '')
+        self.assertEqual(r['status'], 'not_found')        # no search-backed source -> not verified
 
     def test_web_cost_includes_search_fee(self):
-        def web(*a):
+        def web(*a, **kw):
             return True, '{"verdict":"verified","sources":[]}', {'input_tokens': 0, 'output_tokens': 0,
                                                                  'web_searches': 2, 'model': 'gpt-5.6-luna'}
         _, meta = llm.web_call(self.conn, 'content_web_research', 'q', run_id='wf', executor=web,
@@ -398,6 +401,98 @@ class TestWebAndTelegramReuse(Base):
                               durations=reviewer.duration_report(script))
         self.assertFalse(r['passed'])
         self.assertEqual([h['language'] for h in r['hard_fails'] if h['type'] == 'over_duration'], ['en'])
+
+
+class TestBatchingCacheBudget(Base):
+    def claims(self, n, st='web'):
+        return [{'claim_key': f'C{i:02d}', 'text': f'distinct claim number {i} about artifact {i} museum',
+                 'source_type': st, 'locator': ''} for i in range(1, n + 1)]
+
+    def recorder(self):
+        calls = []
+
+        def web(module, prompt, system, max_tokens, timeout, max_tool_calls=None):
+            calls.append({'module': module, 'max_tool_calls': max_tool_calls})
+            keys = sorted(set(re.findall(r'\b(C\d\d)\b', prompt)))
+            return True, json.dumps({'results': [{'claim_key': k, 'verdict': 'verified', 'finding': 'ok',
+                                                  'sources': [{'url': 'https://museum.example/obj'}]} for k in keys]}), \
+                {'input_tokens': 20000, 'output_tokens': 800, 'web_searches': max_tool_calls or 1,
+                 'model': 'gpt-5.6-luna', 'citations': [{'url': 'https://museum.example/obj'}]}
+        return web, calls
+
+    def test_claims_are_batched(self):
+        import research
+        web, calls = self.recorder()
+        out = research.batch_web_check(self.conn, self.claims(12), module='content_web_research', scope='research',
+                                       job_id=None, run_id='b1', stage='t', used={}, web_executor=web)
+        self.assertEqual(len(calls), 3)                    # 12 claims / batch of 5
+        self.assertTrue(all(r['status'] == 'fetched' for r in out.values()))
+        self.assertTrue(all(c['max_tool_calls'] <= config.get_int('WEB_MAX_SEARCHES_PER_CALL') for c in calls))
+
+    def test_bible_and_web_claims_are_not_mixed(self):
+        import research
+        web, calls = self.recorder()
+        research.batch_web_check(self.conn, self.claims(2) + self.claims(2, 'bible_ot'), module='content_web_research',
+                                 scope='research', job_id=None, run_id='b2', stage='t', used={}, web_executor=web)
+        self.assertEqual(len(calls), 2)
+
+    def test_cache_reuses_only_unchanged_claims_and_scopes_are_separate(self):
+        import research
+        web, calls = self.recorder()
+        cl = self.claims(3)
+        research.batch_web_check(self.conn, cl, module='content_web_research', scope='research', job_id=None,
+                                 run_id='c1', stage='t', used={}, web_executor=web)
+        self.assertEqual(len(calls), 1)
+        changed = cl[:2] + [{**cl[2], 'text': 'a completely different statement about bronze casting'}]
+        used = {}
+        out = research.batch_web_check(self.conn, changed, module='content_web_research', scope='research', job_id=None,
+                                       run_id='c2', stage='t', used=used, web_executor=web)
+        self.assertEqual(used['cached'], 2)
+        self.assertEqual(len(calls), 2)                    # only the changed claim was re-checked
+        self.assertIn('[cached]', out['C01']['note'])
+        research.batch_web_check(self.conn, cl, module='content_web_verifier', scope='verifier', job_id=None,
+                                 run_id='c3', stage='t', used={}, web_executor=web)
+        self.assertEqual(len(calls), 3)                    # verifier never reuses research results
+
+    def test_not_found_results_are_not_cached(self):
+        import research
+
+        def web(*a, **kw):
+            return True, json.dumps({'results': [{'claim_key': 'C01', 'verdict': 'not_found', 'sources': []}]}), \
+                {'input_tokens': 10, 'output_tokens': 10, 'web_searches': 1, 'model': 'gpt-5.6-luna', 'citations': []}
+        research.batch_web_check(self.conn, self.claims(1), module='content_web_research', scope='research',
+                                 job_id=None, run_id='n1', stage='t', used={}, web_executor=web)
+        self.assertEqual(self.conn.execute('SELECT COUNT(*) FROM web_cache').fetchone()[0], 0)
+
+    def test_reservation_covers_worst_case_actual(self):
+        web, _ = self.recorder()
+        _, meta = llm.web_call(self.conn, 'content_web_research', 'q' * 2000, run_id='e1', executor=web,
+                               model_hint='gpt-5.6-luna', max_searches=4, max_tokens=1500)
+        self.assertLessEqual(meta['cost_idr'], meta['estimate_idr'])
+
+    def test_budget_pause_instead_of_fail(self):
+        import studio
+        if EP001 is None:
+            self.skipTest('no Episode 001')
+        os.environ['MAX_RUN_COST_IDR'] = '1'
+        try:
+            res = studio.run_episode(self.conn, str(EP001), max_cycles=1,
+                                     executor=lambda *a: (True, '{}', {}), out=lambda *a: None)
+        finally:
+            os.environ['MAX_RUN_COST_IDR'] = '10000'
+        self.assertEqual(res['final_state'], 'BUDGET_PAUSED')
+        self.assertEqual(res['paused_in'], 'RESEARCHING')
+        self.assertEqual(self.conn.execute('SELECT COUNT(*) FROM usage_event').fetchone()[0], 0)   # no paid call made
+
+    def test_cost_breakdown_by_stage_and_model(self):
+        import studio
+        web, _ = self.recorder()
+        llm.web_call(self.conn, 'content_web_research', 'q', run_id='k1', executor=web, model_hint='gpt-5.6-luna')
+        llm.web_call(self.conn, 'content_web_research', 'q', run_id='k1', executor=web, model_hint='gpt-5.6-luna')
+        br = studio.cost_breakdown(self.conn, 'k1')
+        self.assertEqual(len(br), 1)
+        self.assertEqual(br[0]['calls'], 2)
+        self.assertEqual(br[0]['input_tokens'], 40000)
 
 
 class TestRedaction(unittest.TestCase):

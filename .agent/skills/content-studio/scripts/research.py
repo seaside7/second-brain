@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import config
 import llm
@@ -65,13 +66,18 @@ WEB_SYSTEM = """You are a fact-checker for a documentary on ancient history and 
 ONLY from sources you actually found. Prefer primary texts, peer-reviewed research, museum catalogues and recognised
 reference works; label popular media as such. Never invent a citation. Output ONLY valid JSON."""
 
-WEB_PROMPT = """Check this claim: "{claim}"
-{locator_line}
-Return JSON: {{"verdict": "verified|partially_verified|disputed|speculative|not_found",
-"finding": "what the sources actually say, 1-3 sentences, quoting at most one short phrase",
-"sources": [{{"title": "...", "url": "...", "type": "primary_text|peer_reviewed|museum|reference|news|popular_media",
-"translation_or_edition": "e.g. NIV, Sahih al-Bukhari 1234 (grading), catalogue no."}}],
-"distinction": "what is established fact vs religious account vs interpretation vs speculation here"}}
+WEB_PROMPT = """Fact-check each claim below. Search the web as needed (you may use one search for several related
+claims). For EVERY claim_key return a result, even if nothing was found.
+{extra}
+CLAIMS:
+{claims}
+
+Return JSON: {{"results": [{{"claim_key": "C01",
+  "verdict": "verified|partially_verified|disputed|speculative|not_found",
+  "finding": "what the sources actually say, 1-3 sentences, quoting at most one short phrase",
+  "sources": [{{"title": "...", "url": "...", "type": "primary_text|peer_reviewed|museum|reference|news|popular_media",
+               "translation_or_edition": "e.g. NIV, Sahih al-Bukhari 1234 (grading), catalogue no."}}],
+  "distinction": "what is established fact vs religious account vs interpretation vs speculation"}}]}}
 """
 
 
@@ -115,40 +121,127 @@ def store_evidence(conn, job_id, claim_key, r: dict, fetched_by: str):
                   r['status'], r.get('note'), fetched_by, now()))
 
 
-def web_check(conn, c: dict, *, module: str, job_id, run_id, stage: str, used: dict, web_executor=None,
-              extra: str = '') -> dict:
-    """One budgeted OpenAI web-search fact check, within the per-job and per-day call caps."""
-    base = {'source_type': c['source_type'], 'locator': c.get('locator') or (c.get('verify_question') or c['text'])[:300]}
-    cap_job = config.get_int('WEB_SEARCH_MAX_CALLS_PER_JOB')
-    if used.get('n', 0) >= cap_job:
-        return {**base, 'status': 'unavailable', 'note': f'web search cap per job reached ({cap_job})'}
-    day_n = conn.execute("SELECT COUNT(*) FROM usage_event WHERE provider='openai-web-search' AND substr(created_at,1,10)=?",
-                         (now()[:10],)).fetchone()[0]
-    if day_n >= config.get_int('WEB_SEARCH_MAX_CALLS_PER_DAY'):
-        return {**base, 'status': 'unavailable', 'note': 'web search cap per day reached'}
-    prompt = WEB_PROMPT.format(claim=c.get('verify_question') or c['text'], locator_line=_locator_line(c)) + extra
-    try:
-        text, meta = llm.web_call(conn, module, prompt, system=WEB_SYSTEM, job_id=job_id, run_id=run_id,
-                                  stage=stage, executor=web_executor)
-    except llm.LLMError as e:
-        return {**base, 'status': 'unavailable', 'note': str(e)[:300]}
-    used['n'] = used.get('n', 0) + 1
-    try:
-        d = llm.parse_json(text)
-    except ValueError:
-        d = {'verdict': 'not_found', 'finding': text[:1500], 'sources': []}
+GROUP = {'bible_ot': 'bible', 'bible_nt': 'bible', 'bible': 'bible', 'hadith': 'hadith'}
+
+
+def _norm_words(text: str) -> set[str]:
+    return set(re.findall(r'[a-z0-9]{3,}', (text or '').lower()))
+
+
+def _similar(a: str, b: str) -> float:
+    x, y = _norm_words(a), _norm_words(b)
+    if not x or not y:
+        return 0.0
+    return len(x & y) / len(x | y)
+
+
+def cache_lookup(conn, scope: str, c: dict):
+    """Reuse a verified result for the same claim (same source type + locator, and
+    near-identical wording). Only positive, sourced results are reused; anything
+    'not_found' / 'unavailable' is always re-checked."""
+    days = config.get_int('WEB_CACHE_DAYS')
+    rows = conn.execute("SELECT * FROM web_cache WHERE scope=? AND source_type=? AND COALESCE(locator,'')=? "
+                        "AND created_at >= datetime('now', ?) ORDER BY id DESC",
+                        (scope, c['source_type'], c.get('locator') or '', f'-{days} days')).fetchall()
+    need = config.get_float('WEB_CACHE_MATCH')
+    text = c.get('text', '')
+    for r in rows:
+        if r['claim_norm'] == ' '.join(sorted(_norm_words(text))) or _similar(r['claim_text'], text) >= need:
+            return json.loads(r['result_json'])
+    return None
+
+
+def cache_store(conn, scope: str, c: dict, result: dict):
+    if result.get('status') != 'fetched':
+        return
+    conn.execute('INSERT INTO web_cache(scope, source_type, locator, claim_text, claim_norm, result_json, model, created_at) '
+                 'VALUES (?,?,?,?,?,?,?,?)', (scope, c['source_type'], c.get('locator') or '', c.get('text', ''),
+                                              ' '.join(sorted(_norm_words(c.get('text', '')))),
+                                              json.dumps(result, ensure_ascii=False), result.get('edition'),
+                                              now()))
+
+
+def _claim_line(c: dict) -> str:
+    line = f'- {c["claim_key"]}: "{c.get("verify_question") or c["text"]}"'
+    loc = _locator_line(c)
+    return line + (f'\n  {loc}' if loc else '')
+
+
+def _result_from(d: dict, citations: list, model: str, base: dict) -> dict:
     verdict = d.get('verdict') if d.get('verdict') in WEB_VERDICTS else 'not_found'
-    srcs = [s for s in (d.get('sources') or []) if isinstance(s, dict) and s.get('url')]
-    cited = {x['url'] for x in meta.get('citations') or []}
+    srcs = [x for x in (d.get('sources') or []) if isinstance(x, dict) and x.get('url')]
+    cited = {x['url'].split('?')[0] for x in citations}
     # A source the model lists but the search tool never returned is not trusted.
-    trusted = [s for s in srcs if not cited or any(s['url'].split('?')[0] in u for u in cited)]
-    urls = [s['url'] for s in trusted] or [x['url'] for x in meta.get('citations') or []]
-    editions = '; '.join(filter(None, (s.get('translation_or_edition') for s in trusted)))
+    trusted = [x for x in srcs if cited and any(x['url'].split('?')[0] in u or u in x['url'] for u in cited)]
+    urls = [x['url'] for x in trusted]
+    editions = '; '.join(filter(None, (x.get('translation_or_edition') for x in trusted)))
     excerpt = f'[{verdict}] {d.get("finding", "")}\nDistinction: {d.get("distinction", "")}'.strip()
     return {**base, 'status': 'fetched' if urls and verdict != 'not_found' else 'not_found',
-            'edition': f'OpenAI web search ({meta.get("model")}); {editions}'[:500],
-            'url': '; '.join(urls)[:2000] or None, 'excerpt': excerpt[:3000], 'note': f'web verdict: {verdict}',
+            'edition': f'OpenAI web search ({model}); {editions}'[:500], 'url': '; '.join(urls)[:2000] or None,
+            'excerpt': excerpt[:3000], 'note': f'web verdict: {verdict}' + ('' if urls else ' (no search-backed source)'),
             'verdict': verdict}
+
+
+def batch_web_check(conn, claims: list[dict], *, module: str, scope: str, job_id, run_id, stage: str,
+                    used: dict, web_executor=None, extra: str = '') -> dict:
+    """Fact-check claims with as few web calls as possible. Returns {claim_key: result}.
+    Cached results are reused; the rest are grouped (Bible / hadith / other) and
+    sent WEB_BATCH_SIZE at a time, each call capped at WEB_MAX_SEARCHES_PER_CALL searches."""
+    out, todo = {}, []
+    for c in claims:
+        base = {'source_type': c['source_type'], 'locator': c.get('locator') or (c.get('verify_question') or c['text'])[:300]}
+        hit = cache_lookup(conn, scope, c)
+        if hit:
+            out[c['claim_key']] = {**hit, **base, 'note': (hit.get('note') or '') + ' [cached]'}
+            used['cached'] = used.get('cached', 0) + 1
+        else:
+            todo.append((c, base))
+    groups: dict[str, list] = {}
+    for c, base in todo:
+        groups.setdefault(GROUP.get(c['source_type'], 'web'), []).append((c, base))
+    size = max(1, config.get_int('WEB_BATCH_SIZE'))
+    searches = max(1, config.get_int('WEB_MAX_SEARCHES_PER_CALL'))
+    cap_job = config.get_int('WEB_SEARCH_MAX_CALLS_PER_JOB')
+    for gname, items in groups.items():
+        for i in range(0, len(items), size):
+            chunk = items[i:i + size]
+            day_n = conn.execute("SELECT COUNT(*) FROM usage_event WHERE provider='openai-web-search' "
+                                 "AND substr(created_at,1,10)=?", (now()[:10],)).fetchone()[0]
+            if used.get('n', 0) >= cap_job or day_n >= config.get_int('WEB_SEARCH_MAX_CALLS_PER_DAY'):
+                for c, base in chunk:
+                    out[c['claim_key']] = {**base, 'status': 'unavailable', 'note': 'web search call cap reached'}
+                continue
+            prompt = WEB_PROMPT.format(extra=extra, claims='\n'.join(_claim_line(c) for c, _ in chunk))
+            try:
+                text, meta = llm.web_call(conn, module, prompt, system=WEB_SYSTEM, job_id=job_id, run_id=run_id,
+                                          stage=stage, executor=web_executor, max_searches=min(searches, 1 + len(chunk)),
+                                          max_tokens=600 + 450 * len(chunk))
+            except llm.LLMError as e:
+                for c, base in chunk:
+                    out[c['claim_key']] = {**base, 'status': 'unavailable', 'note': str(e)[:300]}
+                continue
+            used['n'] = used.get('n', 0) + 1
+            try:
+                data = llm.parse_json(text)
+                results = {r.get('claim_key'): r for r in (data.get('results') or []) if isinstance(r, dict)}
+            except (ValueError, AttributeError):
+                results = {}
+            for c, base in chunk:
+                d = results.get(c['claim_key'])
+                if d is None:
+                    out[c['claim_key']] = {**base, 'status': 'not_found', 'note': 'no result returned for this claim'}
+                    continue
+                r = _result_from(d, meta.get('citations') or [], meta.get('model'), base)
+                out[c['claim_key']] = r
+                cache_store(conn, scope, c, r)
+    return out
+
+
+def web_check(conn, c: dict, *, module: str, job_id, run_id, stage: str, used: dict, web_executor=None,
+              extra: str = '', scope: str = 'research') -> dict:
+    """Single-claim convenience wrapper around batch_web_check."""
+    return batch_web_check(conn, [c], module=module, scope=scope, job_id=job_id, run_id=run_id, stage=stage,
+                           used=used, web_executor=web_executor, extra=extra)[c['claim_key']]
 
 
 def run(conn, script: dict, *, job_id, run_id, executor=None, web_executor=None) -> dict:
@@ -157,15 +250,20 @@ def run(conn, script: dict, *, job_id, run_id, executor=None, web_executor=None)
     conn.execute("DELETE FROM evidence_reference WHERE job_id=? AND fetched_by='research'", (job_id,))
     conn.execute('DELETE FROM source_check_log WHERE job_id=?', (job_id,))
     used = {'n': 0}
-    ledger = []
+    ledger, results, web_claims = [], {}, []
     for c in ext['claims']:
         conn.execute('INSERT INTO research_claim(job_id, claim_key, text, category, tradition, locator, created_at) '
                      'VALUES (?,?,?,?,?,?,?)', (job_id, c['claim_key'], c['text'], c['category'], c['tradition'],
                                                 c['locator'], now()))
         r = sources.fetch(c['source_type'], c['locator'], focus=c['focus_term'] or None) if c['locator'] else {'status': 'web'}
         if r['status'] == 'web':
-            r = web_check(conn, c, module='content_web_research', job_id=job_id, run_id=run_id,
-                          stage='research_web', used=used, web_executor=web_executor)
+            web_claims.append(c)
+        else:
+            results[c['claim_key']] = r
+    results.update(batch_web_check(conn, web_claims, module='content_web_research', scope='research', job_id=job_id,
+                                   run_id=run_id, stage='research_web', used=used, web_executor=web_executor))
+    for c in ext['claims']:
+        r = results[c['claim_key']]
         store_evidence(conn, job_id, c['claim_key'], r, 'research')
         ledger.append({**c, 'evidence': {k: r.get(k) for k in ('status', 'edition', 'url', 'excerpt', 'note')}})
     for cat in CATEGORIES:
@@ -183,5 +281,5 @@ def run(conn, script: dict, *, job_id, run_id, executor=None, web_executor=None)
                       limitation if hits else None,
                       None if info.get('relevant', bool(hits)) else (info.get('reason') or 'not materially relevant'),
                       now()))
-    return {'claims': ledger, 'source_categories': ext['source_categories'], 'web_searches': used['n'],
-            'llm': ext['llm']}
+    return {'claims': ledger, 'source_categories': ext['source_categories'], 'web_calls': used['n'],
+            'web_cached': used.get('cached', 0), 'llm': ext['llm']}

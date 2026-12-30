@@ -124,7 +124,7 @@ def call(prompt, model=None, tier=None, module=None, workspace=None,
 OPENAI_RESPONSES_URL = os.environ.get("OPENAI_RESPONSES_URL", "https://api.openai.com/v1/responses")
 
 
-def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, timeout=180):
+def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, timeout=180, max_tool_calls=None):
     """OpenAI Responses API with the built-in web_search tool (same OPENAI_API_KEY,
     no extra subscription). Returns (ok, text, meta); meta carries the cited URLs,
     the number of web searches the model ran and token usage."""
@@ -132,6 +132,8 @@ def web_search(prompt, model=None, tier=None, system=None, max_tokens=2000, time
         return False, "", {"reason": "OPENAI_API_KEY not set in .env"}
     body = {"model": resolve_model(model, tier), "tools": [{"type": "web_search"}],
             "input": prompt, "max_output_tokens": max_tokens}
+    if max_tool_calls:
+        body["max_tool_calls"] = int(max_tool_calls)   # hard cap on searches = bounded cost
     if system:
         body["instructions"] = system
     req = urllib.request.Request(OPENAI_RESPONSES_URL, data=json.dumps(body).encode("utf-8"),

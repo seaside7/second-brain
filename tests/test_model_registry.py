@@ -62,6 +62,8 @@ class ModelRouterTests(unittest.TestCase):
         for m in ('content_web_research', 'content_web_verifier'):
             self.assertEqual(mr.MODULES[m]['defaults']['provider'], 'openai')
             self.assertEqual(mr.MODULES[m]['fallback'][0], 'openai')
+        self.assertEqual(mr.MODULES['content_web_verifier']['defaults']['model'], 'gpt-5.6-luna')
+        self.assertEqual(mr.MODULES['content_script_reviewer']['defaults']['model'], 'gpt-5.6-sol')
 
     def test_content_reviewer_is_independent_of_writer(self):
         w, r = mr.MODULES['content_script_writer'], mr.MODULES['content_script_reviewer']

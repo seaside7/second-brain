@@ -169,6 +169,18 @@ CREATE TABLE IF NOT EXISTS budget_reservation (
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS web_cache (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope       TEXT NOT NULL,          -- research / verifier (kept separate for independence)
+    source_type TEXT NOT NULL,
+    locator     TEXT,
+    claim_text  TEXT NOT NULL,
+    claim_norm  TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    model       TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webcache ON web_cache(scope, source_type);
 CREATE INDEX IF NOT EXISTS idx_res_month ON budget_reservation(month, status);
 CREATE INDEX IF NOT EXISTS idx_trans_job ON transition(job_id);
 """

@@ -63,6 +63,15 @@ def _default_executor(module, prompt, system, max_tokens, temperature, timeout):
                                 max_tokens=max_tokens, temperature=temperature, timeout=timeout)
 
 
+def _fallback_model(module: str) -> str | None:
+    try:
+        import model_router
+        fb = (model_router.resolve_module(module, 'personal').get('fallback') or {})
+        return fb.get('model')
+    except Exception:
+        return None
+
+
 def _resolved_model(module: str) -> str:
     try:
         import model_router
@@ -80,7 +89,9 @@ def call(conn, module: str, prompt: str, *, system: str | None = None, max_token
          temperature: float = 0.2, timeout: int = 240, job_id=None, run_id=None, stage=None,
          executor: Callable | None = None, model_hint: str | None = None) -> tuple[str, dict]:
     model = model_hint or _resolved_model(module)
-    est = estimate_usd(model, prompt, system, max_tokens)
+    # Conservative: reserve at the pricier of the primary and the fallback model.
+    cands = [model] + ([] if model_hint else [m for m in [_fallback_model(module)] if m])
+    est = max(estimate_usd(m, prompt, system, max_tokens) for m in cands)
     # reserve with the fallback's price too if it is pricier
     res_id = budget.reserve(conn, provider=f'llm:{module}', amount_idr=budget.usd_to_idr(est),
                             job_id=job_id, run_id=run_id)
@@ -110,26 +121,36 @@ def call(conn, module: str, prompt: str, *, system: str | None = None, max_token
                   'input_tokens': it, 'output_tokens': ot}
 
 
-def _default_web_executor(module, prompt, system, max_tokens, timeout):
+def _default_web_executor(module, prompt, system, max_tokens, timeout, max_tool_calls=None):
     import model_router
     return model_router.execute_web_search(module, workspace='personal', prompt=prompt, system=system,
-                                           max_tokens=max_tokens, timeout=timeout)
+                                           max_tokens=max_tokens, timeout=timeout, max_tool_calls=max_tool_calls)
+
+
+def web_estimate_usd(model: str, max_searches: int, max_tokens: int, prompt_chars: int = 0) -> float:
+    """Upper-bound cost of one web call: every allowed search fully used, each adding
+    WEB_SEARCH_INPUT_TOKENS_PER_SEARCH of result tokens, plus the prompt and full output."""
+    per = config.get_int('WEB_SEARCH_INPUT_TOKENS_PER_SEARCH')
+    in_tok = int(prompt_chars / 3.5) + 500 + max_searches * per
+    # the fallback model may be pricier: reserve at the pricier of primary and fallback
+    return cost_usd(model, in_tok, max_tokens) + max_searches * config.get_float('WEB_SEARCH_PRICE_USD_PER_CALL')
 
 
 def web_call(conn, module: str, prompt: str, *, system: str | None = None, max_tokens: int = 1500,
-             timeout: int = 180, job_id=None, run_id=None, stage=None, executor: Callable | None = None,
-             model_hint: str | None = None) -> tuple[str, dict]:
+             timeout: int = 240, job_id=None, run_id=None, stage=None, executor: Callable | None = None,
+             model_hint: str | None = None, max_searches: int = 3) -> tuple[str, dict]:
     """Budgeted OpenAI web search (Responses API web_search tool via model_router).
     Cost = tokens (search results count as input) x model price + a per-search fee
     (WEB_SEARCH_PRICE_USD_PER_CALL, an estimate until verified against billing)."""
     model = model_hint or _resolved_model(module)
     fee = config.get_float('WEB_SEARCH_PRICE_USD_PER_CALL')
-    est = cost_usd(model, 12000, max_tokens) + 2 * fee        # results add ~8-12k input tokens
+    cands = [model] + ([] if model_hint else [m for m in [_fallback_model(module)] if m])
+    est = max(web_estimate_usd(m, max_searches, max_tokens, len(prompt) + len(system or '')) for m in cands)
     res_id = budget.reserve(conn, provider=f'web:{module}', amount_idr=budget.usd_to_idr(est),
                             job_id=job_id, run_id=run_id)
     ex = executor or _default_web_executor
     try:
-        ok, text, meta = ex(module, prompt, system, max_tokens, timeout)
+        ok, text, meta = ex(module, prompt, system, max_tokens, timeout, max_tool_calls=max_searches)
     except Exception as e:
         budget.release(conn, res_id)
         raise LLMError(config.redact(f'{module}: {e}'))
@@ -147,6 +168,7 @@ def web_call(conn, module: str, prompt: str, *, system: str | None = None, max_t
                         cost_usd=actual, kind='actual' if (it or ot) else 'estimate',
                         job_id=job_id, run_id=run_id, stage=stage)
     return text, {'model': used_model, 'cost_usd': actual, 'cost_idr': budget.usd_to_idr(actual),
+                  'estimate_idr': budget.usd_to_idr(est),
                   'citations': meta.get('citations') or [], 'web_searches': searches}
 
 

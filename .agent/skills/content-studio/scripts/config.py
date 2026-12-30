@@ -42,8 +42,13 @@ DEFAULTS = {
     'QA_MAX_CYCLES': '3',
     # OpenAI web search (Responses API web_search tool via model_router; models are
     # set on router modules content_web_research / content_web_verifier)
-    'WEB_SEARCH_MAX_CALLS_PER_JOB': '30',
-    'WEB_SEARCH_MAX_CALLS_PER_DAY': '120',
+    'WEB_SEARCH_MAX_CALLS_PER_JOB': '20',        # batched calls, not claims
+    'WEB_SEARCH_MAX_CALLS_PER_DAY': '80',
+    'WEB_BATCH_SIZE': '5',                       # claims per web call
+    'WEB_MAX_SEARCHES_PER_CALL': '4',            # max_tool_calls: hard cap on searches per call
+    'WEB_SEARCH_INPUT_TOKENS_PER_SEARCH': '15000',  # conservative (observed up to ~10k)
+    'WEB_CACHE_DAYS': '30',
+    'WEB_CACHE_MATCH': '0.85',                   # word-overlap needed to reuse a cached claim
     'WEB_SEARCH_PRICE_USD_PER_CALL': '0.01',    # estimate until verified against OpenAI billing
     'BIBLE_PREFERRED_TRANSLATION': 'NIV',       # named in web research; narration is paraphrased
     'QURAN_TRANSLATION_ID': '20',               # Saheeh International (quran.com)

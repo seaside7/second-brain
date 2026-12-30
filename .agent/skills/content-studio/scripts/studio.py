@@ -133,6 +133,17 @@ def cmd_readiness(_a) -> int:
     return 0
 
 
+def cost_breakdown(conn, run_id) -> list[dict]:
+    rows = conn.execute(
+        "SELECT stage, model, COUNT(*) AS calls, "
+        "SUM(CAST(json_extract(units_json,'$.input_tokens') AS INTEGER)) AS input_tokens, "
+        "SUM(CAST(json_extract(units_json,'$.output_tokens') AS INTEGER)) AS output_tokens, "
+        "SUM(COALESCE(CAST(json_extract(units_json,'$.web_searches') AS INTEGER),0)) AS web_searches, "
+        "SUM(cost_idr) AS cost_idr, SUM(CASE WHEN kind!='actual' THEN 1 ELSE 0 END) AS estimated "
+        "FROM usage_event WHERE run_id=? GROUP BY stage, model ORDER BY MIN(id)", (run_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def _print_cost(conn, run_id):
     rows = conn.execute('SELECT stage, provider, model, units_json, cost_idr, kind FROM usage_event WHERE run_id=? ORDER BY id',
                         (run_id,)).fetchall()
@@ -169,7 +180,7 @@ def run_episode(conn, path: str, *, max_cycles: int, executor=None, web_executor
             artifacts.save(conn, job_id, 'brief', brief, parent_id=art['id'])
             out(f'  cycle {cycle}: research {len(brief["claims"])} claims, '
                 f'{sum(1 for c in brief["claims"] if c["evidence"]["status"] == "fetched")} fetched, '
-                f'{brief["web_searches"]} web searches')
+                f'{brief["web_calls"]} web calls, {brief["web_cached"]} cached')
             sm.transition(conn, job_id, 'SCRIPT_DRAFT', reason=f'script v{art["version"]}')
             sm.transition(conn, job_id, 'SCRIPT_QA', reason=f'qa cycle {cycle}')
             evidence = reviewer.verify(conn, brief['claims'], job_id=job_id, run_id=run_id, web_executor=web_executor)
@@ -210,8 +221,15 @@ def run_episode(conn, path: str, *, max_cycles: int, executor=None, web_executor
         result.update({'final_state': conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0],
                        'gate': {'approval_id': ap['id'], 'telegram': sent}, 'card': card, 'qa': qa})
     except budget.BudgetExceeded as e:
-        sm.transition(conn, job_id, 'FAILED', reason=f'budget: {e}')
-        result.update({'final_state': 'FAILED', 'error': str(e)})
+        # Pause, do not fail: nothing is lost, the job resumes from this state once the owner allows more budget.
+        state = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
+        sm.transition(conn, job_id, 'BUDGET_PAUSED', reason=f'paused in {state}: {e}')
+        spent = budget.committed(conn, run_id=run_id)
+        msg = (f'<b>Content Studio paused - budget</b> | job #{job_id} {script.get("episode_code") or ""}\n'
+               f'Stopped before the next paid call in {state}.\n{e}\nSpent this run: Rp{spent:,.0f}. '
+               f'Nothing was lost; raise the cap or approve a new run to resume.')
+        result.update({'final_state': 'BUDGET_PAUSED', 'paused_in': state, 'error': str(e),
+                       'telegram': gate.send_telegram(config.redact(msg))})
     except Exception as e:
         try:
             sm.transition(conn, job_id, 'FAILED', reason=config.redact(e)[:400])
@@ -228,13 +246,19 @@ def cmd_run_episode(a) -> int:
     if res.get('card'):
         print('\n--- Gate 1 card ---\n' + res['card'])
         print(f'Telegram: {res["gate"]["telegram"]}')
-    print('\n  Cost (usage_event, this run):')
-    _print_cost(conn, res['run_id'])
+    print('\n  Cost by stage and model (this run):')
+    br = cost_breakdown(conn, res['run_id'])
+    print(f'    {"stage":<18} {"model":<16} {"calls":>5} {"in tok":>8} {"out tok":>8} {"search":>6} {"Rp":>9}')
+    for r in br:
+        print(f'    {r["stage"]:<18} {r["model"]:<16} {r["calls"]:>5} {r["input_tokens"] or 0:>8} {r["output_tokens"] or 0:>8}'
+              f' {r["web_searches"]:>6} {r["cost_idr"]:>9,.0f}' + ('  (some estimated)' if r['estimated'] else ''))
+    print(f'    TOTAL this run: Rp{sum(r["cost_idr"] for r in br):,.0f} | month to date Rp{budget.committed(conn):,.0f}')
+    res['cost_breakdown'] = br
     rep = config.STATE_DIR / 'studio_runs' / f'job{res["job_id"]}_{res["run_id"]}.json'
     rep.parent.mkdir(parents=True, exist_ok=True)
     rep.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
     print(f'\nRun report: {rep}')
-    return 0 if res.get('final_state') != 'FAILED' else 1
+    return 0 if res.get('final_state') not in ('FAILED', 'BUDGET_PAUSED') else 1
 
 
 def cmd_status(a) -> int:

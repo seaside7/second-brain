@@ -594,8 +594,8 @@ MODULES = {
         "purpose": "Reviewer's independent web fact-check (separate prompt + budget)",
         "workspace": "personal",
         "capability": CAP_TEXT,
-        "defaults": {"provider": "openai", "model": "gpt-5.6-terra"},
-        "fallback": ("openai", "gpt-5.6-sol"),
+        "defaults": {"provider": "openai", "model": "gpt-5.6-luna"},
+        "fallback": ("openai", "gpt-5.6-terra"),
         "emergency": False,
     },
     "news_chat": {
@@ -1262,7 +1262,7 @@ def execute(module_id, workspace="personal", prompt="", system=None,
 
 
 def execute_web_search(module_id, workspace="personal", prompt="", system=None,
-                       max_tokens=2000, timeout=180):
+                       max_tokens=2000, timeout=180, max_tool_calls=None):
     """Web-search variant of execute(): OpenAI Responses API with the built-in
     web_search tool. Honors the module's resolved model + fallback, but only
     OpenAI legs are tried (other providers have no web_search). Returns
@@ -1282,7 +1282,8 @@ def execute_web_search(module_id, workspace="personal", prompt="", system=None,
     events, last = [], None
     for provider, model, leg in chain:
         ok, text, meta = oa.web_search(prompt, model=model, system=system,
-                                       max_tokens=max_tokens, timeout=timeout)
+                                       max_tokens=max_tokens, timeout=timeout,
+                                       max_tool_calls=max_tool_calls)
         tokens = {k: meta.get(k, 0) for k in ("input_tokens", "output_tokens", "total_tokens")}
         if ok:
             meta.update({"module": module_id, "source": r.get("source"), "provider": provider,
