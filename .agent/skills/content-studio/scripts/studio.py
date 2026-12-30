@@ -308,6 +308,30 @@ def cmd_bot(a) -> int:
             return 0
 
 
+def cmd_pilot(a) -> int:
+    """EP001 four-preview pilot: import -> storyboard -> Gate 1 -> assets -> 4 previews -> Telegram."""
+    import production
+    conn = schema.open_db()
+    try:
+        res = production.run_pilot(conn, a.episode, wait_minutes=a.wait)
+    except production.StopRun as e:
+        print(f'STOPPED: {e}')
+        return 2
+    print('\nQA:')
+    for k, q in res['qa'].items():
+        print(f'  {k:<10} {"PASS" if q["passed"] else "CHECK"} {q["duration_s"]}s {q["integrated_lufs"]} LUFS '
+              f'peak {q["true_peak_dbfs"]} dBFS {q["size_mb"]} MB')
+    if not a.no_send:
+        production.deliver(conn, res)
+        print('Previews sent to Telegram.')
+    print('\nCost by stage and provider (job):')
+    for r in conn.execute('SELECT stage, provider, model, COUNT(*) n, ROUND(SUM(cost_idr),1) idr FROM usage_event '
+                          'WHERE job_id=? GROUP BY stage, provider, model', (res['job_id'],)):
+        print(f'  {r["stage"]:<12} {r["provider"]:<12} {r["model"][:34]:<34} x{r["n"]:<3} Rp{r["idr"]:,.1f}')
+    print(f'  TOTAL Rp{budget.committed(conn, job_id=res["job_id"]):,.0f} of Rp{config.get_float("PILOT_BUDGET_IDR"):,.0f}')
+    return 0
+
+
 VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
@@ -350,11 +374,15 @@ def main(argv=None) -> int:
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
+    pp = sub.add_parser('pilot')
+    pp.add_argument('--episode', default='EP001')
+    pp.add_argument('--wait', type=float, default=None, help='minutes to wait for the Telegram Gate 1 tap')
+    pp.add_argument('--no-send', action='store_true')
     b = sub.add_parser('bot')
     b.add_argument('--once', action='store_true')
     a = p.parse_args(argv)
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
-            'sync-vps': cmd_sync_vps}[a.cmd](a)
+            'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot}[a.cmd](a)
 
 
 if __name__ == '__main__':

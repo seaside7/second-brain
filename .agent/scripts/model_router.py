@@ -580,6 +580,15 @@ MODULES = {
     },
     # Web-search modules run only through execute_web_search() (OpenAI Responses
     # API + web_search tool, same OPENAI_API_KEY). OpenAI models only.
+    "content_storyboard": {
+        "label": "Content Studio - Storyboard",
+        "purpose": "Scene breakdown + image/animation prompts from an approved script",
+        "workspace": "personal",
+        "capability": CAP_TEXT,
+        "defaults": {"provider": "deepseek", "model": "deepseek-chat"},
+        "fallback": ("openai", "gpt-5.6-luna"),
+        "emergency": False,
+    },
     "content_web_research": {
         "label": "Content Studio - Web Research",
         "purpose": "Web research for history, archaeology, Bible and hadith references",

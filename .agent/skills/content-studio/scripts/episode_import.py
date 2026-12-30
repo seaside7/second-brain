@@ -38,8 +38,16 @@ def _lang_header(line: str):
 def parse(paragraphs: list[str]) -> dict:
     title_line = paragraphs[0] if paragraphs else ''
     m = re.match(rf'^Episode\s+(\d+)\s*[{DASHES}]\s*(.+)$', title_line)
-    script = {'episode_code': f'EP{int(m.group(1)):03d}' if m else None,
-              'working_title': m.group(2).strip() if m else title_line,
+    m2 = re.match(rf'^(EP\d{{3,}})\s*[{DASHES}]\s*(.+)$', title_line)      # Google Doc: "EP001 - Title"
+    code = f'EP{int(m.group(1)):03d}' if m else (m2.group(1) if m2 else None)
+    for line in paragraphs[:20]:
+        mi = re.match(r'^Episode ID:\s*(EP\d{3,})', line)
+        if mi:
+            code = mi.group(1)
+    status = next((re.sub(r'^Editorial status:\s*', '', l).strip() for l in paragraphs[:30]
+                   if l.lower().startswith('editorial status:')), None)
+    script = {'episode_code': code, 'editorial_status': status,
+              'working_title': m.group(2).strip() if m else (m2.group(2).strip() if m2 else title_line),
               'meta': paragraphs[1] if len(paragraphs) > 1 else '',
               'languages': {}, 'scene_plan': [], 'scene_plan_notes': [],
               'evidence_notes': [], 'production_notes': []}
@@ -52,10 +60,10 @@ def parse(paragraphs: list[str]) -> dict:
             section, sub = 'lang', None
             continue
         low = line.lower()
-        if low.startswith('shared scene plan'):
+        if low.startswith('shared scene plan') or low.startswith('production instructions and shared scene plan'):
             section, lang = 'scene', None
             continue
-        if low.startswith('evidence and qa notes'):
+        if low.startswith('evidence and qa notes') or low.startswith('references and evidence notes'):
             section, lang = 'evidence', None
             continue
         if low.startswith('production and delivery'):
@@ -86,6 +94,11 @@ def parse(paragraphs: list[str]) -> dict:
     for L in script['languages'].values():
         L['word_count'] = sum(len(x.split()) for x in L['narration'])
     return script
+
+
+def parse_text(text: str) -> dict:
+    """Google Doc exported as text/plain (same layout as the .docx)."""
+    return parse([l.strip().lstrip('*').strip() for l in text.splitlines() if l.strip()])
 
 
 def import_docx(path: str | Path) -> dict:

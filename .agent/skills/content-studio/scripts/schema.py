@@ -169,6 +169,23 @@ CREATE TABLE IF NOT EXISTS budget_reservation (
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS asset (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cache_key   TEXT NOT NULL UNIQUE,   -- sha256(provider|model|params): same input never paid twice
+    job_id      INTEGER REFERENCES job(id),
+    kind        TEXT NOT NULL,          -- image / video / tts / music / sfx / render
+    provider    TEXT NOT NULL,
+    model       TEXT,
+    params_json TEXT NOT NULL,
+    path        TEXT,                   -- local file on the PC
+    remote_url  TEXT,
+    request_id  TEXT,
+    status      TEXT NOT NULL,          -- pending / done / failed
+    cost_idr    REAL NOT NULL DEFAULT 0,
+    licence     TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS web_cache (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     scope       TEXT NOT NULL,          -- research / verifier (kept separate for independence)

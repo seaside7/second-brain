@@ -24,11 +24,67 @@ from schema import now
 
 ACTIONS = ('approve', 'revise', 'reject', 'full')
 
+# gate id -> (artifact kind it is bound to, state the job must be in, state on approve)
+GATES = {1: ('script', 'SCRIPT_APPROVAL_PENDING', 'APPROVED_FOR_PRODUCTION'),
+         11: ('estimate', 'COST_APPROVAL_PENDING', 'GENERATING_ASSETS')}      # production Gate 1 (cost)
+COST_GATE = 11
+
+
+def open_gate(conn, job_id: int, gate: int, artifact: dict) -> dict:
+    conn.execute("UPDATE approval SET status='stale' WHERE job_id=? AND gate=? AND status='pending'", (job_id, gate))
+    nonce = secrets.token_urlsafe(9)
+    cur = conn.execute('INSERT INTO approval(job_id, gate, artifact_id, content_hash, nonce, created_at) '
+                       'VALUES (?,?,?,?,?,?)', (job_id, gate, artifact['id'], artifact['sha256'], nonce, now()))
+    return {'id': cur.lastrowid, 'nonce': nonce}
+
+
+def cost_keyboard(nonce: str) -> dict:
+    return {'inline_keyboard': [[{'text': 'Approve generation', 'callback_data': f'cs:{nonce}:approve'},
+                                 {'text': 'Reject', 'callback_data': f'cs:{nonce}:reject'}]]}
+
 
 class GateError(Exception):
     pass
 
 
+
+
+def poll_callbacks(conn, *, minutes: float, until=None) -> list[dict]:
+    """Long-poll the studio bot for gate callbacks (used while a production run waits
+    at a gate). Stops early when `until(conn)` returns True."""
+    import time
+    token = config.get('STUDIO_TELEGRAM_BOT_TOKEN')
+    if not token:
+        return []
+    off_file = config.STATE_DIR / 'studio_bot_offset.txt'
+    offset = int(off_file.read_text()) if off_file.exists() else 0
+    results, deadline = [], time.time() + minutes * 60
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f'https://api.telegram.org/bot{token}/getUpdates?timeout=30&offset={offset}',
+                                        timeout=45) as r:
+                ups = json.loads(r.read().decode()).get('result', [])
+        except Exception:
+            ups = []
+            time.sleep(5)
+        for u in ups:
+            offset = u['update_id'] + 1
+            cq = u.get('callback_query')
+            if not cq:
+                continue
+            res = handle_callback(conn, cq.get('data', ''), user_id=cq['from']['id'],
+                                  chat_id=cq['message']['chat']['id'], callback_id=cq['id'])
+            results.append(res)
+            try:
+                body = json.dumps({'callback_query_id': cq['id'], 'text': res['result'][:180]}).encode()
+                urllib.request.urlopen(urllib.request.Request(f'https://api.telegram.org/bot{token}/answerCallbackQuery',
+                                       data=body, headers={'Content-Type': 'application/json'}), timeout=15)
+            except Exception:
+                pass
+        off_file.write_text(str(offset))
+        if until and until(conn):
+            break
+    return results
 
 
 def open_gate1(conn, job_id: int, script_artifact: dict) -> dict:
@@ -110,11 +166,14 @@ def handle_callback(conn, data: str, *, user_id, chat_id, callback_id: str, feed
         return {'ok': True, 'result': 'full', 'artifact_id': ap['artifact_id']}
     if ap['status'] != 'pending':
         return {'ok': False, 'result': f'already {ap["status"]}'}
-    cur = artifacts.latest(conn, ap['job_id'], 'script')
+    kind, expect_state, approve_state = GATES.get(ap['gate'], GATES[1])
+    if action == 'revise' and ap['gate'] != 1:
+        return {'ok': False, 'result': 'malformed'}
+    cur = artifacts.latest(conn, ap['job_id'], kind)
     if cur is None or cur['id'] != ap['artifact_id'] or cur['sha256'] != ap['content_hash']:
         conn.execute("UPDATE approval SET status='stale' WHERE id=?", (ap['id'],))
         return {'ok': False, 'result': 'stale'}
-    dst = {'approve': 'APPROVED_FOR_PRODUCTION', 'revise': 'REVISION_REQUESTED', 'reject': 'REJECTED'}[action]
+    dst = {'approve': approve_state, 'revise': 'REVISION_REQUESTED', 'reject': 'REJECTED'}[action]
     status = {'approve': 'approved', 'revise': 'revision', 'reject': 'rejected'}[action]
     claimed = conn.execute("UPDATE approval SET status=?, decided_by=?, callback_id=?, feedback=?, decided_at=? "
                            "WHERE id=? AND status='pending'",
@@ -122,8 +181,8 @@ def handle_callback(conn, data: str, *, user_id, chat_id, callback_id: str, feed
     if not claimed:
         return {'ok': True, 'result': 'duplicate'}
     try:
-        sm.transition(conn, ap['job_id'], dst, actor=f'telegram:{user_id}', reason=f'gate1 {action}',
-                      expect='SCRIPT_APPROVAL_PENDING')
+        sm.transition(conn, ap['job_id'], dst, actor=f'telegram:{user_id}', reason=f'gate{ap["gate"]} {action}',
+                      expect=expect_state)
     except sm.IllegalTransition as e:
         conn.execute("UPDATE approval SET status='stale' WHERE id=?", (ap['id'],))
         return {'ok': False, 'result': f'state: {e}'}

@@ -57,6 +57,29 @@ DEFAULTS = {
     'MAX_DURATION_SECONDS': '180',
     'NARRATION_PAUSE_SECONDS': '6',
     'DRIVE_FOLDER_ID': '1F8UTtH8wHHJu3mNNDNc5vJtSM8XbJRHf',
+    # --- Production (plan v2) ---
+    'APPROVED_STATUS': 'READY FOR PRODUCTION',
+    'STUDIO_STORAGE_DIR': 'D:/ContentStudio',       # all media stays on the Windows PC
+    'PILOT_BUDGET_IDR': '30000',                    # owner cap for the EP001 four-preview pilot
+    'PREVIEW_SECONDS': '30',
+    'GOOGLE_TTS_PREVIEW_VOICE_EN': 'en-US-Chirp3-HD-Orus',
+    'GOOGLE_TTS_PREVIEW_VOICE_ID': 'id-ID-Chirp3-HD-Charon',
+    'ELEVENLABS_MODEL': 'eleven_multilingual_v2',
+    # Prices (USD). Higgsfield from docs.higgsfield.ai (2026-12-30); TTS prices are
+    # conservative until checked against the bills.
+    'GOOGLE_TTS_USD_PER_1M_CHARS': '30',            # Chirp 3 HD list price
+    'ELEVENLABS_USD_PER_1K_CREDITS': '0.30',        # conservative; 1 credit per character (multilingual v2)
+    'HIGGSFIELD_IMAGE_MODEL': 'meta/muse-image-2.0/text-to-image',
+    'HIGGSFIELD_VIDEO_MODEL': 'meta/muse-video-2.0/text-to-video',
+    'HIGGSFIELD_IMAGE_USD': '0.01',
+    'HIGGSFIELD_VIDEO_USD_PER_SEC': '0.08',
+    'PILOT_IMAGES': '4',
+    'PILOT_ANIMATIONS': '2',
+    'ANIMATION_SECONDS': '5',
+    # MUSIC_SOURCE: synth (original FFmpeg-generated ambience, free, no licence issue) | library
+    'MUSIC_SOURCE': 'synth',
+    'GATE_WAIT_MINUTES': '20',
+    'TARGET_LOUDNESS_LUFS': '-14',
     'TEMP_ASSET_RETENTION_DAYS': '30',
 }
 
