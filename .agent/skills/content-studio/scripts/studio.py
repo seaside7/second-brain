@@ -44,7 +44,6 @@ READINESS = [
     ('Higgsfield API key (images, Phase 3)', 'HIGGSFIELD_API_KEY', False),
     ('Google Cloud project (TTS, Phase 3)', 'GOOGLE_CLOUD_PROJECT', False),
     ('Google service account file (TTS, Phase 3)', 'GOOGLE_APPLICATION_CREDENTIALS', False),
-    ('YouTube OAuth client id (Phase 4)', 'YOUTUBE_CLIENT_ID', False),
 ]
 
 
@@ -81,6 +80,51 @@ def cmd_readiness(_a) -> int:
                       ('Sefaria', lambda: sources.sefaria('1 Chronicles 22:3'))):
         r = fn()
         print(f'  Source {label:<22} {r["status"]}' + (f' ({r.get("note")})' if r.get('note') else ''))
+    # Files and tools (paths are not secrets; contents are never printed)
+    gac = config.get('GOOGLE_APPLICATION_CREDENTIALS')
+    if gac and Path(gac).exists():
+        try:
+            d = json.loads(Path(gac).read_text(encoding='utf-8'))
+            ok_sa = d.get('type') == 'service_account' and 'private_key' in d
+            print(f'  Google TTS credentials file: present, {"service account OK" if ok_sa else "UNEXPECTED FORMAT"}')
+        except Exception:
+            print('  Google TTS credentials file: present but unreadable JSON')
+        import subprocess
+        ign = subprocess.run(['git', '-C', str(config.REPO), 'check-ignore', '-q', gac]).returncode == 0
+        if Path(gac).resolve().is_relative_to(config.REPO) and not ign:
+            print('  !! Google TTS credentials file is inside the repo and NOT gitignored')
+    else:
+        print(f'  Google TTS credentials file: {"MISSING at configured path" if gac else "not configured"}')
+    ff = config.get('FFMPEG_PATH')
+    if ff:
+        import subprocess
+        try:
+            v = subprocess.run([ff, '-version'], capture_output=True, text=True, timeout=20).stdout.split('\n')[0]
+            print(f'  FFmpeg: {v[:60]}')
+        except Exception as e:
+            print(f'  FFmpeg: NOT RUNNABLE ({type(e).__name__})')
+    else:
+        print('  FFmpeg: not configured')
+    yc = config.youtube_client_secret()
+    if yc.exists():
+        try:
+            d = json.loads(yc.read_text(encoding='utf-8'))
+            kind = 'desktop (installed) client' if 'installed' in d else ('web client' if 'web' in d else 'unknown format')
+        except Exception:
+            kind = 'unreadable JSON'
+        print(f'  YouTube OAuth client file: present, {kind}')
+    else:
+        print('  YouTube OAuth client file: missing')
+    if config.get('YOUTUBE_API_KEY'):
+        import urllib.parse, urllib.request
+        try:
+            q = urllib.parse.urlencode({'part': 'id,snippet', 'forHandle': 'AncientUnveiledTV', 'key': config.get('YOUTUBE_API_KEY')})
+            with urllib.request.urlopen(f'https://www.googleapis.com/youtube/v3/channels?{q}', timeout=20) as r:
+                items = json.loads(r.read().decode()).get('items', [])
+            print(f'  YouTube Data API key: works | @AncientUnveiledTV -> '
+                  f'{(items[0]["snippet"]["title"] + " (" + items[0]["id"] + ")") if items else "handle not found"}')
+        except Exception as e:
+            print(f'  YouTube Data API key: FAILED ({config.redact(e)[:120]})')
     tok = config.REPO / '.agent' / 'workspaces' / 'personal' / 'token_drive.json'
     print(f'  Google Drive (personal token_drive.json): {"present" if tok.exists() else "missing"} | '
           f'folder {config.get("DRIVE_FOLDER_ID")} (upload adapter: Phase 3)')

@@ -73,10 +73,32 @@ def _parse_env(path: Path) -> dict:
     return out
 
 
+PATH_KEYS = ('GOOGLE_APPLICATION_CREDENTIALS', 'FFMPEG_PATH', 'YOUTUBE_CLIENT_SECRET_FILE')
+
+
 def load_env() -> None:
     for path in (ROOT_ENV, TOKEN_ENV):
         for k, v in _parse_env(path).items():
             os.environ.setdefault(k, v)
+    # Relative paths in token.env are relative to the repo root (works from any cwd).
+    for k in PATH_KEYS:
+        v = os.environ.get(k)
+        if v and not Path(v).is_absolute():
+            os.environ[k] = str((REPO / v.replace('\\', '/')).resolve())
+    # GOOGLE_CLOUD_PROJECT defaults to the service account's own project_id.
+    gac = os.environ.get('GOOGLE_APPLICATION_CREDENTIALS')
+    if not os.environ.get('GOOGLE_CLOUD_PROJECT') and gac and Path(gac).exists():
+        try:
+            import json as _json
+            pid = _json.loads(Path(gac).read_text(encoding='utf-8')).get('project_id')
+            if pid:
+                os.environ['GOOGLE_CLOUD_PROJECT'] = pid
+        except (ValueError, OSError):
+            pass
+
+
+def youtube_client_secret() -> Path:
+    return Path(get('YOUTUBE_CLIENT_SECRET_FILE') or REPO / '.agent' / 'workspaces' / 'personal' / 'youtube_client_secret.json')
 
 
 def get(name: str, default: str | None = None) -> str | None:
