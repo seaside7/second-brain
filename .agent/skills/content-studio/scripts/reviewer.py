@@ -1,0 +1,140 @@
+"""AI Content Studio - independent script QA.
+
+Independence:
+- The verifier re-fetches every structured locator itself (fetched_by =
+  'verifier') and runs its own grounded searches with VERIFY_MODEL and its
+  own query budget. It never reuses the research excerpts.
+- The reviewer model (`content_script_reviewer`, default gpt-5.6-sol, a
+  different provider from the writer) gets the script in both languages, the
+  claim list WITHOUT the researcher's judgement of support, and only the
+  verifier's evidence.
+Pass rule: total >= QA_PASS_SCORE and no hard fails. Claims the verifier could
+not access are 'unresolved' and always go to the owner at Gate 1.
+"""
+from __future__ import annotations
+
+import json
+
+import config
+import llm
+import research
+import sources
+from episode_import import narration_text
+from schema import now
+
+HARD_FAIL_TYPES = ('unverified_claim_as_fact', 'fabricated_source', 'misattributed_reference',
+                   'misleading_certainty', 'copied_expression', 'religious_reference_as_proof',
+                   'localization_drift')
+SCORE_DIMS = {'factual_accuracy': 25, 'source_reliability': 15, 'faith_sensitivity': 15,
+              'originality': 10, 'language_quality': 10, 'narrative_quality': 10,
+              'title_alignment': 10, 'localization_parity': 5}
+
+REVIEW_SYSTEM = """You are an independent senior fact-checker and editor for a documentary channel on ancient history and sacred texts,
+watched by Muslim, Christian, Jewish and secular audiences. You did not write this script and you do not trust its author.
+Judge each claim ONLY against the evidence excerpts provided (fetched by an independent verifier) and well-established knowledge you are certain of.
+Model output is not proof: if evidence is missing, say the claim is unresolved; never invent sources. Output ONLY valid JSON."""
+
+REVIEW_PROMPT = """Review this bilingual short-video script claim by claim.
+
+Rules you enforce:
+- Distinguish scripture (what the text itself says), interpretation (tafsir/commentary/later tradition), established academic/archaeological fact, and hypothesis/conjecture. A claim filed in the wrong category is an error.
+- Verify each scripture citation in context and in the named translation; flag later interpretations presented as scripture; flag where traditions differ.
+- Religious references alone never prove an archaeological or technological hypothesis. Similar accounts across traditions are not proof.
+- Reject misattributed verses, fabricated interfaith parallels, unverified claims stated as fact, misleading certainty, copied expression.
+- Both languages must keep the same qualifications (no certainty added or lost in translation).
+- Titles must not promise a conclusion the evidence does not support. No direct depiction of prophets in the scene plan.
+
+Hard-fail types (any one blocks production regardless of score): {hard_fails}
+
+Score each dimension (max points): {dims}. total = sum.
+
+Return JSON:
+{{"claims": [{{"claim_key": "C01", "verdict": "supported|partially_supported|unsupported|misattributed|unresolved",
+   "category_correct": true, "correct_category": "scripture|interpretation|established|hypothesis|unsupported",
+   "evidence_used": "which excerpt/locator", "note": "..."}}],
+  "scores": {{"factual_accuracy": 0, ...}}, "total": 0,
+  "hard_fails": [{{"type": "...", "claim_key": "C0x or null", "language": "en|id|both", "detail": "...", "evidence": "..."}}],
+  "localization_issues": ["..."], "title_issues": ["..."], "faith_sensitivity_issues": ["..."],
+  "revision_notes": ["actionable instruction 1", "..."], "summary": "2-3 sentences"}}
+
+TITLES: EN "{title_en}" | ID "{title_id}"
+
+SCRIPT EN:
+{en}
+
+SCRIPT ID:
+{id}
+
+SCENE PLAN:
+{scenes}
+
+CLAIMS TO JUDGE (as categorised by the researcher; you decide if correct):
+{claims}
+
+INDEPENDENT VERIFIER EVIDENCE:
+{evidence}
+"""
+
+
+def verify(conn, claims: list[dict], *, job_id, run_id) -> list[dict]:
+    conn.execute("DELETE FROM evidence_reference WHERE job_id=? AND fetched_by='verifier'", (job_id,))
+    used = {'n': 0}
+    out = []
+    for c in claims:
+        if c['source_type'] != 'web' and c['locator']:
+            r = sources.fetch(c['source_type'], c['locator'], focus=c.get('focus_term') or None)
+        else:
+            q = f"Fact-check precisely, citing sources: {c['text']}"
+            g = research.grounded(conn, q, job_id=job_id, run_id=run_id, stage='verify_grounded', used=used,
+                                  model=config.get('VERIFY_MODEL'))
+            r = {'status': g['status'], 'source_type': 'web', 'locator': q[:300], 'edition': g.get('model'),
+                 'url': '; '.join(s['url'] for s in g.get('sources', []) if s.get('url'))[:2000] or None,
+                 'excerpt': (g.get('answer') or '')[:2500] or None, 'note': g.get('note')}
+        research.store_evidence(conn, job_id, c['claim_key'], r, 'verifier')
+        out.append({'claim_key': c['claim_key'], 'source_type': c['source_type'], 'locator': c['locator'],
+                    'status': r['status'], 'edition': r.get('edition'), 'url': r.get('url'),
+                    'excerpt': (r.get('excerpt') or '')[:1800], 'note': r.get('note')})
+    return out
+
+
+def review(conn, script: dict, claims: list[dict], evidence: list[dict], *, job_id, run_id,
+           executor=None) -> dict:
+    langs = script.get('languages', {})
+    prompt = REVIEW_PROMPT.format(
+        hard_fails=', '.join(HARD_FAIL_TYPES), dims=json.dumps(SCORE_DIMS),
+        title_en=(langs.get('en') or {}).get('title', ''), title_id=(langs.get('id') or {}).get('title', ''),
+        en=narration_text(script, 'en'), id=narration_text(script, 'id'),
+        scenes=json.dumps(script.get('scene_plan', []), ensure_ascii=False),
+        claims=json.dumps([{k: c[k] for k in ('claim_key', 'text', 'category', 'tradition', 'source_type', 'locator')}
+                           for c in claims], ensure_ascii=False, indent=0),
+        evidence=json.dumps(evidence, ensure_ascii=False, indent=0))
+    text, meta = llm.call(conn, 'content_script_reviewer', prompt, system=REVIEW_SYSTEM, max_tokens=12000,
+                          temperature=0.1, timeout=400, job_id=job_id, run_id=run_id, stage='script_qa',
+                          executor=executor)
+    data = llm.parse_json(text)
+    return finalize(data, evidence, meta)
+
+
+def finalize(data: dict, evidence: list[dict], meta: dict | None = None) -> dict:
+    """Apply the pass rule deterministically (never trust the model's own verdict)."""
+    scores = {k: max(0, min(float((data.get('scores') or {}).get(k, 0) or 0), cap)) for k, cap in SCORE_DIMS.items()}
+    total = round(sum(scores.values()), 1)
+    hard = [h for h in (data.get('hard_fails') or []) if isinstance(h, dict)]
+    no_access = {e['claim_key'] for e in evidence if e['status'] != 'fetched'}
+    claims = data.get('claims') or []
+    unresolved = sorted({c.get('claim_key') for c in claims if c.get('verdict') == 'unresolved'} | no_access)
+    # A claim judged unsupported/misattributed that the script states as fact is a hard fail even if the
+    # model forgot to list it.
+    for c in claims:
+        if c.get('verdict') in ('unsupported', 'misattributed') and not any(h.get('claim_key') == c.get('claim_key') for h in hard):
+            hard.append({'type': 'misattributed_reference' if c['verdict'] == 'misattributed' else 'unverified_claim_as_fact',
+                         'claim_key': c.get('claim_key'), 'language': 'both', 'detail': c.get('note', ''),
+                         'evidence': c.get('evidence_used', '')})
+    threshold = config.get_float('QA_PASS_SCORE')
+    return {'scores': scores, 'total': total, 'threshold': threshold, 'hard_fails': hard,
+            'passed': total >= threshold and not hard, 'unresolved_claims': unresolved,
+            'claims': claims, 'localization_issues': data.get('localization_issues') or [],
+            'title_issues': data.get('title_issues') or [],
+            'faith_sensitivity_issues': data.get('faith_sensitivity_issues') or [],
+            'revision_notes': data.get('revision_notes') or [], 'summary': data.get('summary', ''),
+            'reviewer': meta or {}, 'reviewed_at': now()}

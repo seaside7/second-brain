@@ -1,0 +1,204 @@
+"""AI Content Studio - SQLite schema (content_studio.db).
+
+All timestamps are UTC ISO-8601. Owner-facing display converts to Asia/Jakarta.
+Credentials are never stored; channels hold only a secret *reference*.
+"""
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS channel (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    key           TEXT NOT NULL UNIQUE,
+    platform      TEXT NOT NULL,
+    language      TEXT NOT NULL,
+    display_name  TEXT NOT NULL,
+    handle        TEXT,
+    external_id   TEXT,                 -- verified during OAuth, never guessed
+    token_ref     TEXT,                 -- secret reference (file name), not the secret
+    publish_enabled INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS topic (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    pillar      TEXT,
+    origin      TEXT NOT NULL DEFAULT 'manual',
+    score       REAL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic_id        INTEGER NOT NULL REFERENCES topic(id),
+    episode_code    TEXT,
+    format          TEXT NOT NULL DEFAULT 'short',
+    state           TEXT NOT NULL,
+    version         INTEGER NOT NULL DEFAULT 1,
+    budget_cap_idr  INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    lease_until     TEXT,
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transition (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id     INTEGER NOT NULL REFERENCES job(id),
+    from_state TEXT,
+    to_state   TEXT NOT NULL,
+    actor      TEXT NOT NULL,
+    reason     TEXT,
+    at         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stage_run (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL REFERENCES job(id),
+    stage       TEXT NOT NULL,
+    attempt     INTEGER NOT NULL DEFAULT 1,
+    status      TEXT NOT NULL DEFAULT 'running',
+    error       TEXT,
+    output_artifact_id INTEGER,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT
+);
+CREATE TABLE IF NOT EXISTS artifact (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL REFERENCES job(id),
+    kind        TEXT NOT NULL,          -- script / brief / qa_report / gate_card ...
+    version     INTEGER NOT NULL,
+    language    TEXT,
+    sha256      TEXT NOT NULL,
+    content     TEXT NOT NULL,          -- JSON or text; media later goes to Drive (uri)
+    uri         TEXT,
+    parent_id   INTEGER,
+    created_at  TEXT NOT NULL,
+    UNIQUE(job_id, kind, version, language)
+);
+CREATE TABLE IF NOT EXISTS research_claim (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL REFERENCES job(id),
+    claim_key   TEXT NOT NULL,          -- C01, C02 ...
+    text        TEXT NOT NULL,
+    category    TEXT NOT NULL,          -- scripture / interpretation / established / hypothesis / unsupported
+    tradition   TEXT,
+    locator     TEXT,
+    confidence  TEXT,
+    uncertainty TEXT,
+    created_at  TEXT NOT NULL,
+    UNIQUE(job_id, claim_key)
+);
+CREATE TABLE IF NOT EXISTS evidence_reference (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL REFERENCES job(id),
+    claim_key   TEXT,
+    source_type TEXT NOT NULL,          -- quran / tafsir / hadith / bible / tanakh / talmud / web
+    locator     TEXT NOT NULL,
+    edition     TEXT,
+    url         TEXT,
+    excerpt     TEXT,
+    excerpt_sha256 TEXT,
+    status      TEXT NOT NULL,          -- fetched / not_found / unavailable / skipped
+    note        TEXT,
+    fetched_by  TEXT NOT NULL,          -- research / verifier
+    accessed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_check_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL REFERENCES job(id),
+    category    TEXT NOT NULL,
+    checked     INTEGER NOT NULL,
+    result      TEXT,
+    limitation  TEXT,
+    exclusion_reason TEXT,
+    at          TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS qa_result (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL REFERENCES job(id),
+    artifact_id INTEGER NOT NULL REFERENCES artifact(id),
+    cycle       INTEGER NOT NULL,
+    reviewer_model TEXT,
+    total_score REAL,
+    scores_json TEXT,
+    hard_fails_json TEXT,
+    passed      INTEGER NOT NULL,
+    report      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approval (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id       INTEGER NOT NULL REFERENCES job(id),
+    gate         INTEGER NOT NULL,
+    artifact_id  INTEGER NOT NULL REFERENCES artifact(id),
+    content_hash TEXT NOT NULL,
+    nonce        TEXT NOT NULL UNIQUE,  -- goes into Telegram callback_data
+    status       TEXT NOT NULL DEFAULT 'pending',  -- pending / approved / rejected / revision / stale
+    decided_by   TEXT,
+    callback_id  TEXT UNIQUE,
+    feedback     TEXT,
+    created_at   TEXT NOT NULL,
+    decided_at   TEXT
+);
+CREATE TABLE IF NOT EXISTS usage_event (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER REFERENCES job(id),
+    run_id      TEXT,
+    stage       TEXT,
+    provider    TEXT NOT NULL,
+    model       TEXT,
+    units_json  TEXT,
+    cost_usd    REAL NOT NULL DEFAULT 0,
+    cost_idr    REAL NOT NULL DEFAULT 0,
+    kind        TEXT NOT NULL,          -- actual / estimate / allocated
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS budget_reservation (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER REFERENCES job(id),
+    run_id      TEXT,
+    provider    TEXT NOT NULL,
+    amount_idr  REAL NOT NULL,
+    settled_idr REAL,
+    status      TEXT NOT NULL DEFAULT 'reserved',  -- reserved / settled / released
+    month       TEXT NOT NULL,          -- YYYY-MM (UTC)
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_month ON budget_reservation(month, status);
+CREATE INDEX IF NOT EXISTS idx_trans_job ON transition(job_id);
+"""
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def connect(path: Path | str | None = None) -> sqlite3.Connection:
+    p = Path(path or config.DB_PATH)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(str(p), timeout=15, isolation_level=None)  # explicit transactions
+    c.row_factory = sqlite3.Row
+    c.execute('PRAGMA journal_mode=WAL')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.execute('PRAGMA busy_timeout=15000')
+    return c
+
+
+def ensure_tables(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    for ch in config.CHANNELS:
+        conn.execute(
+            'INSERT OR IGNORE INTO channel(key, platform, language, display_name, handle, created_at) '
+            'VALUES (?,?,?,?,?,?)',
+            (ch['key'], ch['platform'], ch['language'], ch['display_name'], ch['handle'], now()))
+
+
+def open_db(path=None) -> sqlite3.Connection:
+    c = connect(path)
+    ensure_tables(c)
+    return c

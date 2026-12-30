@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""AI Content Studio - CLI.
+
+  python .agent/skills/content-studio/scripts/studio.py readiness
+  python .agent/skills/content-studio/scripts/studio.py run-episode "<path to episode .docx>" [--max-cycles 3]
+  python .agent/skills/content-studio/scripts/studio.py status [--job N]
+  python .agent/skills/content-studio/scripts/studio.py bot --once      # process Telegram gate callbacks
+
+Phase 1 scope: research -> script -> independent QA -> Gate 1. No paid media,
+no publishing, no deployment. Every paid call is budget-gated
+(MAX_RUN_COST_IDR per run, MAX_JOB_COST_IDR per job, MAX_MONTHLY_BUDGET_IDR).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import config  # noqa: E402
+
+config.load_env()
+
+import artifacts  # noqa: E402
+import budget  # noqa: E402
+import episode_import  # noqa: E402
+import gate  # noqa: E402
+import research  # noqa: E402
+import reviewer  # noqa: E402
+import schema  # noqa: E402
+import sources  # noqa: E402
+import state_machine as sm  # noqa: E402
+import writer  # noqa: E402
+
+READINESS = [
+    ('LLM writer/research (DeepSeek)', 'DEEPSEEK_API_KEY', True),
+    ('LLM reviewer (OpenAI gpt-5.6-sol)', 'OPENAI_API_KEY', True),
+    ('Gemini + Google Search grounding', 'GEMINI_API_KEY', False),
+    ('Studio Telegram bot token', 'STUDIO_TELEGRAM_BOT_TOKEN', False),
+    ('Telegram allowed chat IDs', 'STUDIO_TELEGRAM_ALLOWED_CHAT_IDS', False),
+    ('Telegram allowed user IDs', 'STUDIO_TELEGRAM_ALLOWED_USER_IDS', False),
+    ('YouTube Data API key (discovery)', 'YOUTUBE_API_KEY', False),
+    ('Bible API key (NIV via API.Bible)', 'BIBLE_API_KEY', False),
+    ('Hadith API key (sunnah.com)', 'SUNNAH_API_KEY', False),
+    ('Higgsfield API key (images, Phase 3)', 'HIGGSFIELD_API_KEY', False),
+    ('Google Cloud project (TTS, Phase 3)', 'GOOGLE_CLOUD_PROJECT', False),
+    ('Google service account file (TTS, Phase 3)', 'GOOGLE_APPLICATION_CREDENTIALS', False),
+    ('YouTube OAuth client id (Phase 4)', 'YOUTUBE_CLIENT_ID', False),
+]
+
+
+def cmd_readiness(_a) -> int:
+    print('AI Content Studio - readiness (values are never shown)\n')
+    print(f'  token.env present: {"yes" if config.TOKEN_ENV.exists() else "NO (copy token.env.example)"}')
+    for label, name, required in READINESS:
+        state = 'set' if config.has(name) else ('MISSING (required)' if required else 'missing')
+        print(f'  {label:<44} {name:<36} {state}')
+    print(f'\n  Switches: PUBLISH_ENABLED={config.get("PUBLISH_ENABLED")} '
+          f'PAID_GENERATION_ENABLED={config.get("PAID_GENERATION_ENABLED")} DRY_RUN={config.get("DRY_RUN")}')
+    print(f'  Budget: month Rp{config.get_float("MAX_MONTHLY_BUDGET_IDR"):,.0f} | job Rp{config.get_float("MAX_JOB_COST_IDR"):,.0f}'
+          f' | run Rp{config.get_float("MAX_RUN_COST_IDR"):,.0f} | USD/IDR {config.get("USD_IDR_RATE")}')
+    try:
+        import model_router
+        for m in ('content_research', 'content_script_writer', 'content_script_reviewer'):
+            r = model_router.resolve_module(m, 'personal')
+            print(f'  Router {m:<26} -> {r.get("provider")}/{r.get("model")} (source {r.get("source")})')
+    except Exception as e:
+        print(f'  Router check failed: {config.redact(e)}')
+    for label, fn in (('quran.com', lambda: sources.quran('34:12')),
+                      ('Ibn Kathir tafsir', lambda: sources.tafsir_ibn_kathir('21:81', focus='wood')),
+                      ('Sefaria', lambda: sources.sefaria('1 Chronicles 22:3')),
+                      ('Bible (fallback WEB)', lambda: sources.bible('Matthew 12:42'))):
+        r = fn()
+        print(f'  Source {label:<22} {r["status"]}' + (f' ({r.get("note")})' if r.get('note') else ''))
+    tok = config.REPO / '.agent' / 'workspaces' / 'personal' / 'token_drive.json'
+    print(f'  Google Drive (personal token_drive.json): {"present" if tok.exists() else "missing"} | '
+          f'folder {config.get("DRIVE_FOLDER_ID")} (upload adapter: Phase 3)')
+    for ch in config.CHANNELS:
+        print(f'  Channel {ch["key"]}: {ch["display_name"]} {ch["handle"] or ""} - external ID verified at OAuth (Phase 4)')
+    return 0
+
+
+def _print_cost(conn, run_id):
+    rows = conn.execute('SELECT stage, provider, model, units_json, cost_idr, kind FROM usage_event WHERE run_id=? ORDER BY id',
+                        (run_id,)).fetchall()
+    total = 0.0
+    for r in rows:
+        total += r['cost_idr']
+        print(f'    {r["stage"]:<18} {r["provider"]}/{r["model"]:<16} {r["units_json"]:<48} Rp{r["cost_idr"]:>8,.2f} ({r["kind"]})')
+    print(f'    TOTAL this run: Rp{total:,.2f}')
+    return total
+
+
+def run_episode(conn, path: str, *, max_cycles: int, executor=None, out=print) -> dict:
+    script = episode_import.import_docx(path)
+    run_id = uuid.uuid4().hex[:12]
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    ts = schema.now()
+    conn.execute('INSERT INTO topic(title, pillar, origin, created_at) VALUES (?,?,?,?)',
+                 (script['working_title'], 'Ancient technology and prophets', 'owner_draft', ts))
+    topic_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+    job_id = conn.execute('INSERT INTO job(topic_id, episode_code, format, state, budget_cap_idr, idempotency_key, created_at, updated_at) '
+                          'VALUES (?,?,?,?,?,?,?,?)',
+                          (topic_id, script['episode_code'], 'short', 'DISCOVERED', config.get_int('MAX_JOB_COST_IDR'),
+                           f'{script["episode_code"]}:{digest}:{run_id}', ts, ts)).lastrowid
+    conn.execute("INSERT INTO transition(job_id, from_state, to_state, actor, reason, at) VALUES (?,?,?,?,?,?)",
+                 (job_id, None, 'DISCOVERED', 'owner', f'imported {script["source_file"]}', ts))
+    out(f'Job #{job_id} {script["episode_code"]} run {run_id}: EN {script["languages"]["en"]["word_count"]} words, '
+        f'ID {script["languages"]["id"]["word_count"]} words, {len(script["scene_plan"])} scenes')
+    result = {'job_id': job_id, 'run_id': run_id, 'cycles': []}
+    try:
+        sm.transition(conn, job_id, 'RESEARCHING', reason='start research')
+        art = artifacts.save(conn, job_id, 'script', script)
+        for cycle in range(1, max_cycles + 1):
+            brief = research.run(conn, script, job_id=job_id, run_id=run_id, executor=executor)
+            artifacts.save(conn, job_id, 'brief', brief, parent_id=art['id'])
+            out(f'  cycle {cycle}: research {len(brief["claims"])} claims, '
+                f'{sum(1 for c in brief["claims"] if c["evidence"]["status"] == "fetched")} fetched, '
+                f'{brief["grounded_queries"]} grounded queries')
+            sm.transition(conn, job_id, 'SCRIPT_DRAFT', reason=f'script v{art["version"]}')
+            sm.transition(conn, job_id, 'SCRIPT_QA', reason=f'qa cycle {cycle}')
+            evidence = reviewer.verify(conn, brief['claims'], job_id=job_id, run_id=run_id)
+            qa = reviewer.review(conn, script, brief['claims'], evidence, job_id=job_id, run_id=run_id, executor=executor)
+            qa_art = artifacts.save(conn, job_id, 'qa_report', qa, parent_id=art['id'])
+            conn.execute('INSERT INTO qa_result(job_id, artifact_id, cycle, reviewer_model, total_score, scores_json, '
+                         'hard_fails_json, passed, report, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                         (job_id, art['id'], cycle, (qa.get('reviewer') or {}).get('model'), qa['total'],
+                          json.dumps(qa['scores']), json.dumps(qa['hard_fails'], ensure_ascii=False),
+                          1 if qa['passed'] else 0, json.dumps(qa, ensure_ascii=False), schema.now()))
+            out(f'  cycle {cycle}: QA {qa["total"]}/100, hard fails {len(qa["hard_fails"])}, '
+                f'unresolved {len(qa["unresolved_claims"])} -> {"PASS" if qa["passed"] else "FAIL"}')
+            result['cycles'].append({'cycle': cycle, 'script_version': art['version'], 'qa_artifact': qa_art['id'],
+                                     'total': qa['total'], 'passed': qa['passed'],
+                                     'hard_fails': len(qa['hard_fails']), 'unresolved': qa['unresolved_claims']})
+            if qa['passed']:
+                sm.transition(conn, job_id, 'SCRIPT_APPROVAL_PENDING', reason=f'qa passed {qa["total"]}')
+                break
+            if cycle == max_cycles:
+                sm.transition(conn, job_id, 'HUMAN_ESCALATION', reason=f'qa not passed after {cycle} cycles')
+                sm.transition(conn, job_id, 'SCRIPT_APPROVAL_PENDING', reason='escalated to owner at gate 1')
+                break
+            try:
+                revised, _meta = writer.revise(conn, script, qa, job_id=job_id, run_id=run_id, executor=executor)
+            except writer.RevisionRejected as e:
+                out(f'  cycle {cycle}: revision rejected ({e}); escalating with script v{art["version"]}')
+                sm.transition(conn, job_id, 'HUMAN_ESCALATION', reason=f'revision rejected: {e}')
+                sm.transition(conn, job_id, 'SCRIPT_APPROVAL_PENDING', reason='escalated to owner at gate 1')
+                break
+            script = revised
+            sm.transition(conn, job_id, 'SCRIPT_DRAFT', reason='revision')
+            art = artifacts.save(conn, job_id, 'script', script, parent_id=art['id'])
+            sm.transition(conn, job_id, 'RESEARCHING', reason=f're-research script v{art["version"]}')
+        ap = gate.open_gate1(conn, job_id, art)
+        card = gate.card_text(conn, job_id, script, qa, None)
+        artifacts.save(conn, job_id, 'gate_card', card, parent_id=art['id'])
+        sent = gate.send_telegram(card, gate.keyboard(ap['nonce']))
+        result.update({'final_state': conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0],
+                       'gate': {'approval_id': ap['id'], 'telegram': sent}, 'card': card, 'qa': qa})
+    except budget.BudgetExceeded as e:
+        sm.transition(conn, job_id, 'FAILED', reason=f'budget: {e}')
+        result.update({'final_state': 'FAILED', 'error': str(e)})
+    except Exception as e:
+        try:
+            sm.transition(conn, job_id, 'FAILED', reason=config.redact(e)[:400])
+        except Exception:
+            pass
+        result.update({'final_state': 'FAILED', 'error': config.redact(e)})
+    return result
+
+
+def cmd_run_episode(a) -> int:
+    conn = schema.open_db()
+    res = run_episode(conn, a.path, max_cycles=a.max_cycles)
+    print(f'\nFinal state: {res.get("final_state")}' + (f' | error: {res["error"]}' if res.get('error') else ''))
+    if res.get('card'):
+        print('\n--- Gate 1 card ---\n' + res['card'])
+        print(f'Telegram: {res["gate"]["telegram"]}')
+    print('\n  Cost (usage_event, this run):')
+    _print_cost(conn, res['run_id'])
+    rep = config.STATE_DIR / 'studio_runs' / f'job{res["job_id"]}_{res["run_id"]}.json'
+    rep.parent.mkdir(parents=True, exist_ok=True)
+    rep.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
+    print(f'\nRun report: {rep}')
+    return 0 if res.get('final_state') != 'FAILED' else 1
+
+
+def cmd_status(a) -> int:
+    conn = schema.open_db()
+    q = 'SELECT * FROM job' + (' WHERE id=?' if a.job else '') + ' ORDER BY id DESC LIMIT 20'
+    for j in conn.execute(q, (a.job,) if a.job else ()):
+        spent = budget.committed(conn, job_id=j['id'])
+        print(f'#{j["id"]} {j["episode_code"]} {j["state"]:<26} spent Rp{spent:,.0f} updated {j["updated_at"]}')
+    print(f'Month to date: Rp{budget.committed(conn):,.0f} of Rp{config.get_float("MAX_MONTHLY_BUDGET_IDR"):,.0f}')
+    return 0
+
+
+def cmd_bot(a) -> int:
+    """Poll Telegram once (or forever) and process gate callbacks."""
+    import urllib.request
+    token = config.get('STUDIO_TELEGRAM_BOT_TOKEN')
+    if not token:
+        print('studio Telegram bot not configured')
+        return 1
+    conn = schema.open_db()
+    off_file = config.STATE_DIR / 'studio_bot_offset.txt'
+    offset = int(off_file.read_text()) if off_file.exists() else 0
+    while True:
+        url = f'https://api.telegram.org/bot{token}/getUpdates?timeout={0 if a.once else 45}&offset={offset}'
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                ups = json.loads(r.read().decode()).get('result', [])
+        except Exception as e:
+            print(config.redact(e))
+            ups = []
+        for u in ups:
+            offset = u['update_id'] + 1
+            cq = u.get('callback_query')
+            if not cq:
+                continue
+            res = gate.handle_callback(conn, cq.get('data', ''), user_id=cq['from']['id'],
+                                       chat_id=cq['message']['chat']['id'], callback_id=cq['id'])
+            print(f'callback -> {res}')
+            body = json.dumps({'callback_query_id': cq['id'], 'text': res['result'][:180]}).encode()
+            try:
+                urllib.request.urlopen(urllib.request.Request(f'https://api.telegram.org/bot{token}/answerCallbackQuery',
+                                       data=body, headers={'Content-Type': 'application/json'}), timeout=15)
+            except Exception:
+                pass
+        off_file.write_text(str(offset))
+        if a.once:
+            return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('readiness')
+    r = sub.add_parser('run-episode')
+    r.add_argument('path')
+    r.add_argument('--max-cycles', type=int, default=config.get_int('QA_MAX_CYCLES'))
+    s = sub.add_parser('status')
+    s.add_argument('--job', type=int)
+    b = sub.add_parser('bot')
+    b.add_argument('--once', action='store_true')
+    a = p.parse_args(argv)
+    return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot}[a.cmd](a)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

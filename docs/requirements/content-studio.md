@@ -1,0 +1,52 @@
+# Content Studio - Requirements & Logic
+
+> Owner: Said | Workspace: personal | Status: Phase 1 prototype (branch `feature/content-studio`) | Runtime spec: `.agent/skills/content-studio/SKILL.md` | Plan: `docs/content-studio/PLAN.md` | Reference docs: `docs/content-studio/docs/`
+
+## 1. Purpose & scope
+
+Personal AI Content Studio for faceless documentary Shorts (then long-form) in the niche *Ancient Mysteries, Sacred Texts & Lost Civilizations*, with Quranic and Islamic history as a core pillar, made for an international audience (Muslim, Christian, Jewish and secular). Pipeline: discovery -> research + evidence ledger -> original bilingual script -> independent QA -> Telegram Gate 1 -> media -> video QA -> Gate 2 -> publish -> analytics -> learning.
+
+Channels: YouTube EN **Ancient Unveiled** (@AncientUnveiledTV), YouTube ID **Tabir Peradaban**. Facebook Pages not created yet (YouTube first). Channel IDs are verified during OAuth, never guessed.
+
+Out of scope now: paid media generation, VPS deployment, publishing, Instagram/TikTok, personal-brand content.
+
+## 2. Inputs / sources
+
+- Owner-written episode drafts (`.docx`, Episode 001 layout) or, later, discovery shortlists (YouTube Data API, read-only).
+- Primary texts: Quran (quran.com API, Saheeh International translation id 20), Tafsir Ibn Kathir (quran.com tafsir 169), Tanakh/Talmud (Sefaria API), Bible (owner: NIV for research; NIV via API.Bible if `BIBLE_API_KEY`, otherwise locator verified against public-domain WEB and the gap recorded), Hadith (sunnah.com, needs `SUNNAH_API_KEY`; authentic collections with exact reference and grading).
+- Academic / museum / archaeology: Gemini API with Google Search grounding (`GEMINI_API_KEY`, existing Google Cloud project), capped per job and per day.
+- LLMs through `.agent/scripts/model_router.py`: `content_research` + `content_script_writer` (deepseek-chat), `content_script_reviewer` (openai gpt-5.6-sol, no deepseek fallback, no emergency leg).
+
+## 3. Logic & rules
+
+- **Claim categories**: scripture / interpretation / established / hypothesis / unsupported. Every claim must distinguish established fact, religious account, interpretation and hypothesis. Religious references never prove an archaeological claim; similar accounts are not proof.
+- **Independent QA**: the verifier re-fetches every locator itself and runs its own grounded searches; the reviewer sees the verifier's evidence, not the researcher's verdicts. Scores: factual 25, sources 15, faith sensitivity 15, originality 10, language 10, narrative 10, title alignment 10, localization parity 5. Pass = total >= 85 **and** no hard fail. Hard fails: unverified claim as fact, fabricated source, misattributed reference, misleading certainty, copied expression, religious reference as proof, localization drift. Unsupported/misattributed verdicts are promoted to hard fails deterministically. Claims without evidence access are "unresolved" and always shown to the owner.
+- **Revision loop**: max 3 cycles (writer revises from notes, re-research, re-verify, re-review), then human escalation at Gate 1. Writer guards: <= draft words + 20 and <= 380 words per language (about 170 s), one retry then the revision is rejected; owner titles kept unless the reviewer raises a title issue; Bible passages paraphrased.
+- **State machine**: DISCOVERED -> RESEARCHING -> SCRIPT_DRAFT -> SCRIPT_QA -> SCRIPT_APPROVAL_PENDING -> APPROVED_FOR_PRODUCTION -> ... -> PUBLISHED -> ANALYZED, plus REVISION_REQUESTED, HUMAN_ESCALATION, REJECTED, FAILED, CANCELLED, PUBLISH_UNCERTAIN. Gates cannot be skipped; every transition audited.
+- **Gate 1**: approval bound to job + script artifact id + SHA-256 + random nonce; Telegram user and chat allowlists; duplicate callback ids are no-ops; a changed script makes the approval stale.
+- **Budget**: estimate -> reserve (one transaction checks month / job / run caps) -> call -> settle actual (tokens x `config/model_routing.json` prices) or release. Defaults: Rp 1,500,000/month ceiling, Rp 75,000 per original Short (both languages), Rp 10,000 per test run. The cap is a ceiling, not the production target. USD/IDR rate configurable.
+- **Secrets**: only in `.agent/skills/content-studio/token.env` (gitignored) and files outside git; `config.redact()` masks them in errors, DB text and Telegram cards.
+
+## 4. Outputs
+
+- `studio.py run-episode`: script versions, research brief, QA reports, Gate 1 card (Telegram if configured, else console), run report JSON in `.agent/workspaces/personal/state/studio_runs/`.
+- `studio.py readiness`: credential presence (never values), router resolution, source API reachability.
+- Later: Drive archive of final videos, scripts, thumbnails, QA reports (kept indefinitely; temporary assets retention configurable, `TEMP_ASSET_RETENTION_DAYS`), Studio dashboard tab.
+
+## 5. Data storage
+
+`.agent/workspaces/personal/state/content_studio.db` (gitignored): channel, topic, job, transition, stage_run, artifact (content-addressed, versioned), research_claim, evidence_reference, source_check_log, qa_result, approval, usage_event, budget_reservation. Storage for media: Google Drive folder `1F8UTtH8wHHJu3mNNDNc5vJtSM8XbJRHf` (owner decision 2026-12-30; adapter in Phase 3).
+
+## 6. Acceptance criteria
+
+- [x] A fabricated citation / misattribution / unsupported fact blocks production regardless of score (tests).
+- [x] Approval from a non-allowed user or chat, a stale artifact, or a duplicate callback does not move the job (tests).
+- [x] Budget cap enforced before calls, including concurrent reservations; failed calls release their reservation (tests).
+- [x] Dry-run pipeline completes end to end with fixtures, no network, no cost (tests).
+- [x] Real run on Episode 001 stays under the Rp 10,000 run cap and stops at Gate 1.
+- [ ] Web claims verified via Gemini grounding (needs `GEMINI_API_KEY`).
+- [ ] Telegram Gate 1 delivered and answered on the private bot (needs bot token + IDs).
+
+## 7. Change Requests
+
+- `2026-12-30 | Build AI Content Studio Phase 0/1 prototype | decision: module inside second-brain (personal workspace, own DB, later own systemd service + private Telegram bot); render on owner's Windows PC; research via Gemini Google Search grounding on existing GCP project; reviewer gpt-5.6-sol with independent verification; storage on Google Drive (keep finals indefinitely, temp retention configurable); channels Ancient Unveiled / Tabir Peradaban (FB later); NIV for research with paraphrased narration; Rp1.5m/month ceiling, Rp75k per Short, Rp10k per test run; stop before paid media, VPS deploy, publishing | changed: .agent/skills/content-studio/ (SKILL.md, token.env.example, scripts/*), .agent/scripts/model_router.py (3 modules), tests/test_content_studio.py, tests/test_model_registry.py (38 modules + reviewer-independence test), docs/content-studio/PLAN.md, docs/requirements/content-studio.md + README row`

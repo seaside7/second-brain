@@ -55,8 +55,14 @@ class ModelRouterTests(unittest.TestCase):
 
     # ── registry shape ──
 
-    def test_registry_has_35_modules(self):
-        self.assertEqual(len(mr.MODULES), 35)
+    def test_registry_has_38_modules(self):
+        self.assertEqual(len(mr.MODULES), 38)
+
+    def test_content_reviewer_is_independent_of_writer(self):
+        w, r = mr.MODULES['content_script_writer'], mr.MODULES['content_script_reviewer']
+        self.assertNotEqual(w['defaults']['provider'], r['defaults']['provider'])
+        self.assertNotEqual(r['fallback'][0], w['defaults']['provider'])
+        self.assertFalse(r['emergency'])
         for mid, m in mr.MODULES.items():
             self.assertTrue(m.get("label"), mid)
             self.assertIn(m.get("capability"),
