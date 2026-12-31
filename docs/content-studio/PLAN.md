@@ -158,3 +158,7 @@ Automated discovery, web research, scriptwriting, independent script QA and fact
 ## Monetization progress (2026-12-31)
 
 Thresholds live in `config/youtube_monetization.json` (effective-dated; verify changes against YouTube's official pages and YouTube Studio > Earn). The dashboard shows eligibility as estimates only, and never reports a channel as monetized from API data. Qualified views and qualified watch hours are not in the API: enter the Earn-tab values with `studio.py analytics manual-set`.
+
+## Analytics on the VPS (2026-12-31)
+
+The server is the authoritative writer for YouTube analytics and manual YPP entries. The PC keeps publishing credentials and video production only. Read-only analytics tokens are encrypted on the server. Retention: raw statistics 30 days, daily aggregates 400 days, authorization re-check every 30 days, purge within 7 days of revocation. Not yet built: Telegram failure alerts from the server (needs the bot token on the server; not copied without approval).

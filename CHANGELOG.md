@@ -9,6 +9,7 @@ names, and personal data. This file is copied verbatim, so it reads the same in 
 ## 2026-12-31
 
 ### Added
+- YouTube analytics now runs on the server every day at 06:00 WIB (statistics every six hours), independent of the Windows PC. Manual official YPP entry, an Earn-page link per channel and a refresh button are in the Content Tracker. Analytics history is kept for up to 400 days, with raw statistics for 30.
 - Monetization progress for both content channels: YouTube Partner Program entry, monthly Shorts revenue and early monetization (fan funding and Shopping), each with progress, gap, daily growth, estimated date where history allows, and last sync. Thresholds are configurable and effective-dated. Official Earn-tab values are entered by the owner, and API figures are labelled as estimates.
 - Publishing cadence against the Shorts and long-form targets, with median public views per type.
 - YouTube analytics for the owner's content channels (AI Content Studio, phase F1): statistics every six hours, Analytics reports daily at 06:00 WIB, a retention curve, audience geography and traffic sources, an Analytics view in the Content Tracker with channel and episode filters, and a Partner Program panel with owner-entered figures. Read-only, and API data is kept 30 days.

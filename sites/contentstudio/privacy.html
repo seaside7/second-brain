@@ -70,10 +70,10 @@
     <table>
       <thead><tr><th>Data</th><th>Location</th><th>Notes</th></tr></thead>
       <tbody>
-        <tr><td>OAuth tokens (one file per channel)</td><td>The owner's computer only</td><td>Kept in files excluded from version control. Never copied to the web server, the dashboard, Telegram or any AI provider.</td></tr>
+        <tr><td>Publishing OAuth tokens (one file per channel)</td><td>The owner's computer only</td><td>Kept in files excluded from version control. Never copied to any server, the dashboard, Telegram or any AI provider.</td></tr>
         <tr><td>Production database (jobs, approvals, publication records, YouTube video and channel IDs, cost records)</td><td>The owner's computer</td><td>The source of truth.</td></tr>
         <tr><td>Database snapshot for the owner's private dashboard</td><td>Owner's private web server</td><td>A copy of the production database, excluding the web cache. It contains no OAuth tokens and no media files. It is available only after the owner signs in to the private dashboard.</td></tr>
-        <tr><td>YouTube statistics and Analytics reports (API data)</td><td>The owner's computer and the private server's database snapshot</td><td>Kept for 30 days, then deleted. Removed for a channel as soon as its access is revoked and the Studio detects it. Shown only in the owner's private dashboard.</td></tr>
+        <tr><td>YouTube analytics (statistics, Analytics reports, subscriber counts) and read-only analytics tokens</td><td>The owner's private server, in a separate analytics database. The read-only analytics tokens are encrypted at rest with a key that stays on that server.</td><td>Raw six-hourly statistics are kept 30 days. Daily aggregates are kept up to 400 days. Access is re-verified at least every 30 days. Data is deleted within 7 days after access is revoked. Shown only in the owner's private dashboard.</td></tr>
         <tr><td>Video, audio and image files</td><td>The owner's computer</td><td>Not uploaded to the web server.</td></tr>
       </tbody>
     </table>
@@ -98,8 +98,9 @@
 
     <h2>6. Retention</h2>
     <ul>
-      <li><strong>OAuth tokens</strong> are kept until the owner revokes access or deletes the token file.</li>
-      <li><strong>YouTube statistics and Analytics reports</strong> are kept for 30 days and then deleted. When a channel's access is revoked, the Studio deletes that channel's statistics and reports the next time it runs (at most 6 hours later).</li>
+      <li><strong>Publishing OAuth tokens</strong> are kept on the owner's computer until the owner revokes access or deletes the token file.</li>
+      <li><strong>Read-only analytics tokens</strong> are kept on the owner's private server, encrypted, until the owner revokes access or deletes them. Access is re-verified at least every 30 days.</li>
+      <li><strong>YouTube analytics</strong>: raw six-hourly statistics are kept for 30 days; daily aggregates for up to 400 days. When access to a channel is revoked, all of that channel's analytics data is deleted within 7 days.</li>
       <li><strong>Owner-entered monetization figures</strong> are kept until the owner deletes them.</li>
       <li><strong>Production records and the dashboard snapshot</strong> are kept until the owner deletes them.</li>
       <li><strong>Temporary render and cache files</strong> are kept on the owner's computer. They are removed manually by the owner; the Studio does not yet delete them automatically.</li>
@@ -109,7 +110,7 @@
     <h2>7. Revocation and deletion</h2>
     <ul>
       <li><strong>Revoke access</strong>: open <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>, choose the AI Content Studio app, and remove access. Revocation stops all future API calls.</li>
-      <li><strong>Delete YouTube statistics and reports</strong>: they are deleted automatically 30 days after collection, or when access to a channel is revoked. The owner can also delete a channel's API data at any time with the Studio's purge command.</li>
+      <li><strong>Delete YouTube analytics</strong>: data is deleted automatically under the retention periods above, or when access is revoked. The owner can remove a channel's analytics data at any time, and revoking access in the Google account permissions page triggers the deletion at the next authorization check, which runs at least every 30 days and within 7 days of revocation.</li>
       <li><strong>Delete local tokens</strong>: after revoking, the owner deletes the token files from the owner's computer.</li>
       <li><strong>Delete uploaded videos</strong>: the owner removes them in YouTube Studio. Deleting a video also removes its captions and thumbnail.</li>
       <li><strong>Delete records</strong>: the owner deletes production records from the local database and re-syncs the dashboard snapshot.</li>
