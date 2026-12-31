@@ -1,5 +1,5 @@
 {
-  "_about": "YouTube monetization thresholds used by the Content Studio dashboard. Each rule applies from its effective_from date (UTC+7 calendar date) until the next rule. Edit here when YouTube changes its policy; never hard-code thresholds in code. verified=false means the figure has not been confirmed on an official YouTube page and must be checked in YouTube Studio > Earn before it is relied on.",
+  "_about": "YouTube monetization thresholds used by the Content Studio dashboard. Each rule applies from its effective_from date (UTC+7 calendar date) until the next rule. Edit here when YouTube changes its policy; never hard-code thresholds in code. verified=true means the figure is confirmed on an official YouTube help page (see source). Qualified views and qualified watch hours are defined by YouTube and are not exposed by the API: API figures are estimates only.",
   "last_checked": "2026-12-31",
   "programs": {
     "ypp_entry": {
@@ -16,8 +16,8 @@
         },
         {
           "effective_from": "2027-02-01",
-          "verified": false,
-          "source": "Owner-provided requirement table, 2026-12-31. Official page confirms updated YPP terms from 1 Feb 2027 (accept by 31 Jan 2027) but the figures below come from a third-party guide and must be checked.",
+          "verified": true,
+          "source": "https://support.google.com/youtube/answer/12843009 (Changes to the YouTube Partner Program): new-creator entry 1k subscribers plus 8,000 qualified watch hours in the last 365 days or 20M qualified Shorts views in the last 90 days.",
           "subscribers": 1000,
           "shorts_views_90d": 20000000,
           "watch_hours_365d": 8000
@@ -30,9 +30,10 @@
       "rules": [
         {
           "effective_from": "2027-02-01",
-          "verified": false,
-          "source": "Owner-provided requirement table, 2026-12-31. Not found on an official YouTube page.",
-          "shorts_views_90d": 10000000
+          "verified": true,
+          "source": "https://support.google.com/youtube/answer/12504220 (YouTube Shorts monetization policies): 10M qualified Shorts views in the 90 days ending on the 15th of the month before the earnings month. Also https://support.google.com/youtube/answer/12843009.",
+          "shorts_views_90d": 10000000,
+          "measurement": "90 days ending on the 15th of the preceding calendar month"
         }
       ]
     },
@@ -43,7 +44,7 @@
         {
           "effective_from": "2000-01-01",
           "verified": true,
-          "source": "https://support.google.com/youtube/answer/72857 (YouTube Partner Program eligibility, early tier as listed in search, to re-check on the official page)",
+          "source": "https://support.google.com/youtube/answer/12843009: fan funding, Creator Partnerships and Shopping: 500 subscribers and 3,000 qualified watch hours in the last year or 3M qualified Shorts views in the last 90 days (3 qualified uploads per earlier official eligibility page).",
           "subscribers": 500,
           "uploads_90d": 3,
           "shorts_views_90d": 3000000,
@@ -53,8 +54,22 @@
     }
   },
   "strategy_targets": {
-    "shorts_per_week": {"min": 3, "max": 5, "duration_s": [120, 180]},
-    "long_form_per_week": {"min": 1, "max": 1, "duration_s": [480, 720]}
+    "shorts_per_week": {
+      "min": 3,
+      "max": 5,
+      "duration_s": [
+        120,
+        180
+      ]
+    },
+    "long_form_per_week": {
+      "min": 1,
+      "max": 1,
+      "duration_s": [
+        480,
+        720
+      ]
+    }
   },
   "forecast": {
     "min_history_days": 14,

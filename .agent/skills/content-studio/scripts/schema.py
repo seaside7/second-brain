@@ -334,6 +334,9 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
 
 def ensure_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(yt_upload)')}
+    if cols and 'classification' not in cols:                    # migration for databases created before Shorts classification
+        conn.execute("ALTER TABLE yt_upload ADD COLUMN classification TEXT NOT NULL DEFAULT 'uncertain'")
     for ch in config.CHANNELS:
         conn.execute(
             'INSERT OR IGNORE INTO channel(key, platform, language, display_name, handle, created_at) '

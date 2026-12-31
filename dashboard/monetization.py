@@ -168,22 +168,15 @@ def _ypp(manual: dict) -> dict:
 
 
 def strategy(uploads: list[dict], cfg: dict, today: date, weeks: int = 4) -> dict:
-    """Publishing cadence over the last `weeks` weeks, split into Shorts and long-form, with performance per type.
-    uploads: [{published_at (date), duration_s, views}]. Types come from duration bands in the config."""
+    """Publishing cadence over the last `weeks` weeks. Type comes from the classification stored at sync:
+    'shorts' (our production record, 3 minutes or less), 'long_form' (over 3 minutes), 'uncertain' (not confirmed).
+    Duration alone never makes a video a Short. uploads: [{published_at (date), classification, views}]."""
     t = cfg['strategy_targets']
     start = today - timedelta(days=7 * weeks)
     recent = [u for u in uploads if u.get('published_at') and start <= u['published_at'] <= today]
-    def kind(d):
-        if d is None:
-            return 'unknown'
-        if d <= t['shorts_per_week']['duration_s'][1]:
-            return 'shorts'
-        if d >= t['long_form_per_week']['duration_s'][0]:
-            return 'long_form'
-        return 'other'
     out = {'weeks': weeks, 'types': {}}
     for name, key in (('shorts', 'shorts_per_week'), ('long_form', 'long_form_per_week')):
-        items = [u for u in recent if kind(u.get('duration_s')) == name]
+        items = [u for u in recent if u.get('classification') == name]
         per_week = len(items) / weeks
         target = t[key]
         views = [u['views'] for u in items if u.get('views') is not None]
@@ -192,7 +185,7 @@ def strategy(uploads: list[dict], cfg: dict, today: date, weeks: int = 4) -> dic
             'on_target': target['min'] <= per_week <= target['max'] if target['max'] else per_week >= target['min'],
             'median_views': median(views) if views else None, 'views_samples': len(views),
         }
-    out['unclassified'] = sum(1 for u in recent if kind(u.get('duration_s')) in ('other', 'unknown'))
-    out['note'] = ('Type is inferred from video length (Shorts up to 3 min, long-form from 8 min). '
-                   'Views are public statistics, not qualified views.')
+    out['uncertain'] = sum(1 for u in recent if u.get('classification') not in ('shorts', 'long_form'))
+    out['note'] = ('Shorts are counted only when our production record confirms them. Videos of 3 minutes or less from '
+                   'other sources are shown as uncertain. Views are public statistics, not qualified views.')
     return out

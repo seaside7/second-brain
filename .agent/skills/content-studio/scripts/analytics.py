@@ -390,13 +390,27 @@ def channel_overview(conn, key: str, yt) -> dict:
         for v in yt.videos().list(part='contentDetails,statistics,status', id=','.join(ids[i:i + 50])).execute().get('items', []):
             details[v['id']] = v
     conn.execute('DELETE FROM yt_upload WHERE channel_key=?', (key,))
+    ours = {r['video_id'] for r in conn.execute("SELECT video_id FROM publication WHERE state IN ('uploaded','verified')")}
     for vid, when in recent:
         v = details.get(vid, {})
-        conn.execute('INSERT INTO yt_upload(channel_key, video_id, published_at, duration_s, views, privacy, fetched_at) '
-                     'VALUES (?,?,?,?,?,?,?)',
-                     (key, vid, when.replace(microsecond=0).isoformat(), _iso_duration_s(v.get('contentDetails', {}).get('duration')),
-                      _int(v.get('statistics', {}).get('viewCount')), v.get('status', {}).get('privacyStatus'), _ts()))
+        dur = _iso_duration_s(v.get('contentDetails', {}).get('duration'))
+        conn.execute('INSERT INTO yt_upload(channel_key, video_id, published_at, duration_s, views, privacy, fetched_at, classification) '
+                     'VALUES (?,?,?,?,?,?,?,?)',
+                     (key, vid, when.replace(microsecond=0).isoformat(), dur,
+                      _int(v.get('statistics', {}).get('viewCount')), v.get('status', {}).get('privacyStatus'), _ts(),
+                      classify_upload(dur, vid in ours)))
     return {'subscribers': _int(stats.get('subscriberCount')), 'uploads_90d': count90, 'uploads_30d_rows': len(recent)}
+
+
+def classify_upload(duration_s: int | None, from_our_production: bool) -> str:
+    """shorts: our production record (9:16 render, 3 min or less) confirms it.
+    long_form: longer than 3 minutes, which is above YouTube's Shorts limit.
+    uncertain: 3 minutes or less but not from our production (aspect ratio and Shorts status cannot be confirmed)."""
+    if duration_s is None:
+        return 'uncertain'
+    if duration_s > 180:
+        return 'long_form'
+    return 'shorts' if from_our_production else 'uncertain'
 
 
 class YouTubeErrorNoChannel(Exception):

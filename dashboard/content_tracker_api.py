@@ -356,9 +356,9 @@ def monetization(conn, today=None) -> dict:
         for metric, days in per_day.items():
             history[metric] = [(_date.fromisoformat(d), v) for d, v in sorted(days.items())]
         uploads = []
-        for r in conn.execute('SELECT published_at, duration_s, views FROM yt_upload WHERE channel_key=?', (key,)):
+        for r in conn.execute('SELECT published_at, duration_s, views, classification FROM yt_upload WHERE channel_key=?', (key,)):
             uploads.append({'published_at': _date.fromisoformat(r['published_at'][:10]) if r['published_at'] else None,
-                            'duration_s': r['duration_s'], 'views': r['views']})
+                            'duration_s': r['duration_s'], 'views': r['views'], 'classification': r['classification']})
         evaluation = M.evaluate_channel(cfg, today, manual, api, history)
         channels.append({'key': key, 'name': ch['display_name'], 'language': ch['language'], **evaluation,
                          'strategy': M.strategy(uploads, cfg, today),

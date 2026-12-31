@@ -32,7 +32,7 @@ class RulesByDate(unittest.TestCase):
         rule = M.rule_for(CFG['programs']['ypp_entry'], FEB)
         self.assertEqual(rule['shorts_views_90d'], 20000000)
         self.assertEqual(rule['watch_hours_365d'], 8000)
-        self.assertFalse(rule['verified'], 'the February figures are not confirmed on an official page')
+        self.assertTrue(rule['verified'], 'confirmed on the official YouTube pages (answer 12843009)')
 
     def test_shorts_monthly_rule_has_no_effect_before_february(self):
         self.assertIsNone(M.rule_for(CFG['programs']['shorts_revenue_monthly'], TODAY))
@@ -104,21 +104,28 @@ class Forecast(unittest.TestCase):
 
 
 class Strategy(unittest.TestCase):
-    def test_cadence_and_types_from_duration(self):
-        uploads = [{'published_at': TODAY - timedelta(days=d), 'duration_s': 150, 'views': 1000} for d in (1, 3, 5, 8, 10, 12, 15)]
-        uploads += [{'published_at': TODAY - timedelta(days=6), 'duration_s': 600, 'views': 300}]
+    def test_cadence_uses_the_classification_not_duration(self):
+        uploads = [{'published_at': TODAY - timedelta(days=d), 'classification': 'shorts', 'views': 1000} for d in (1, 3, 5, 8, 10, 12, 15)]
+        uploads += [{'published_at': TODAY - timedelta(days=6), 'classification': 'long_form', 'views': 300}]
+        uploads += [{'published_at': TODAY - timedelta(days=2), 'classification': 'uncertain', 'views': 50}]
         s = M.strategy(uploads, CFG, TODAY)
         self.assertEqual(s['types']['shorts']['uploads'], 7)
         self.assertEqual(s['types']['shorts']['per_week'], 1.75)
         self.assertFalse(s['types']['shorts']['on_target'])
-        self.assertEqual(s['types']['long_form']['uploads'], 1)
         self.assertEqual(s['types']['long_form']['per_week'], 0.25)
         self.assertFalse(s['types']['long_form']['on_target'], 'one long-form video in four weeks is below 1 per week')
+        self.assertEqual(s['uncertain'], 1, 'uncertain videos are counted separately, never as Shorts')
         self.assertEqual(s['types']['shorts']['median_views'], 1000)
 
     def test_uploads_outside_the_window_are_ignored(self):
-        s = M.strategy([{'published_at': TODAY - timedelta(days=60), 'duration_s': 100, 'views': 1}], CFG, TODAY)
+        s = M.strategy([{'published_at': TODAY - timedelta(days=60), 'classification': 'shorts', 'views': 1}], CFG, TODAY)
         self.assertEqual(s['types']['shorts']['uploads'], 0)
+
+    def test_classifier_never_uses_duration_alone(self):
+        self.assertEqual(A.classify_upload(150, True), 'shorts')          # our production, 3 min or less
+        self.assertEqual(A.classify_upload(150, False), 'uncertain')      # short but not confirmed as a Short
+        self.assertEqual(A.classify_upload(600, False), 'long_form')      # above the 3-minute Shorts limit
+        self.assertEqual(A.classify_upload(None, True), 'uncertain')
 
 
 class SyncInputs(unittest.TestCase):
