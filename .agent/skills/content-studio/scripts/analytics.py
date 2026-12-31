@@ -379,9 +379,9 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                     problems += _run_job(conn, an, key, vid, report, kw)
             try:
                 for vid in ids:
-                    if dates.get(vid) and dates[vid] <= end:
-                        geo_sync(conn, an, key, vid, end, first_publish=dates[vid])
-                if known and min(known) <= end:
+                    if dates.get(vid):
+                        geo_sync(conn, an, key, vid, end, first_publish=dates[vid])   # writes 'no_data' while inside the lag
+                if known:
                     geo_sync(conn, an, key, None, end, first_publish=min(known))
             except Exception as e:  # noqa: BLE001 - geography never blocks the other reports
                 delayed.append({'channel': key, 'geo': config.redact(f'{type(e).__name__}: {e}')[:160]})
