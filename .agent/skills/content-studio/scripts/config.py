@@ -57,6 +57,14 @@ DEFAULTS = {
     'MAX_DURATION_SECONDS': '180',
     'NARRATION_PAUSE_SECONDS': '6',
     'DRIVE_FOLDER_ID': '1F8UTtH8wHHJu3mNNDNc5vJtSM8XbJRHf',
+    # --- YouTube Partner Program reference thresholds (Phase F1). These are the currently published
+    # values, NOT confirmed February 2027 values: set YPP_* in token.env once the policy is verified.
+    'YPP_SUBSCRIBERS_MIN': '1000',
+    'YPP_WATCH_HOURS_MIN': '4000',
+    'YPP_WATCH_WINDOW_DAYS': '365',
+    'YPP_POLICY_LABEL': 'Current published thresholds (to confirm for Feb 2027 policy)',
+    # --- YouTube API retention (Phase F1): API-derived statistics and reports are purged after this many days
+    'YT_API_RETENTION_DAYS': '30',
     # --- Production (plan v2) ---
     'APPROVED_STATUS': 'READY FOR PRODUCTION',
     'STUDIO_STORAGE_DIR': 'D:/ContentStudio',       # all media stays on the Windows PC

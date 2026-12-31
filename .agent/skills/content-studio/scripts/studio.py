@@ -466,6 +466,42 @@ VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
 
+def cmd_analytics(a) -> int:
+    """YouTube analytics, phase F1. stats (every 6 h) | reports (daily 06:00 WIB) | sync-all | prune |
+    manual-set (Earn-tab figures typed from YouTube Studio) | purge (one channel's API data) | status. Read-only on YouTube."""
+    import analytics as A
+    conn = schema.open_db()
+    if a.action == 'stats':
+        res = A.sync_stats(conn)
+    elif a.action == 'reports':
+        res = A.sync_reports(conn)
+    elif a.action == 'sync-all':
+        res = {'stats': A.sync_stats(conn)}
+        res['reports'] = A.sync_reports(conn)
+        res['prune'] = A.prune(conn)
+    elif a.action == 'prune':
+        res = A.prune(conn)
+    elif a.action == 'manual-set':
+        if not (a.channel and a.metric and a.value is not None and a.as_of):
+            print('manual-set needs --channel, --metric, --value and --as-of YYYY-MM-DD')
+            return 2
+        try:
+            A.manual_set(conn, a.channel, a.metric, a.value, a.as_of, a.note)
+        except ValueError as e:
+            print(f'STOPPED: {e}')
+            return 2
+        res = {'saved': {'channel': a.channel, 'metric': a.metric, 'value': a.value, 'as_of': a.as_of}}
+    elif a.action == 'purge':
+        if not a.channel:
+            print('purge needs --channel')
+            return 2
+        res = A.purge_channel(conn, a.channel, 'owner request')
+    else:
+        res = A.status(conn)
+    print(json.dumps(res, indent=1, default=str, ensure_ascii=False))
+    return 0
+
+
 def cmd_sync_vps(_a) -> int:
     """Push a consistent snapshot of content_studio.db to the VPS (the dashboard there
     reads it for the Content Tracker menu). The PC stays the only writer; media never leaves the PC."""
@@ -504,6 +540,13 @@ def main(argv=None) -> int:
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
+    an = sub.add_parser('analytics')
+    an.add_argument('action', choices=['stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge', 'status'])
+    an.add_argument('--channel', choices=['yt_en', 'yt_id'])
+    an.add_argument('--metric', choices=['qualified_views', 'watch_hours_12m', 'subscribers'])
+    an.add_argument('--value', type=float)
+    an.add_argument('--as-of', dest='as_of', help='YYYY-MM-DD shown in YouTube Studio')
+    an.add_argument('--note')
     lb = sub.add_parser('library')
     lb.add_argument('action', choices=['index', 'search', 'list'])
     lb.add_argument('query', nargs='?', default='')
@@ -532,7 +575,7 @@ def main(argv=None) -> int:
     b.add_argument('--once', action='store_true')
     a = p.parse_args(argv)
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
-            'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot,
+            'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot, 'analytics': cmd_analytics,
             'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library,
             'revise': cmd_revise, 'youtube': cmd_youtube}[a.cmd](a)
 

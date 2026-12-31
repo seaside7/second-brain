@@ -256,6 +256,46 @@ CREATE TABLE IF NOT EXISTS web_cache (
 CREATE INDEX IF NOT EXISTS idx_webcache ON web_cache(scope, source_type);
 CREATE INDEX IF NOT EXISTS idx_res_month ON budget_reservation(month, status);
 CREATE INDEX IF NOT EXISTS idx_trans_job ON transition(job_id);
+-- Phase F1: YouTube statistics and Analytics reports (API-derived; kept 30 days, purged on revocation)
+CREATE TABLE IF NOT EXISTS yt_stats (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_key   TEXT NOT NULL,
+    video_id      TEXT NOT NULL,
+    taken_at      TEXT NOT NULL,
+    views         INTEGER, likes INTEGER, comments INTEGER,
+    privacy       TEXT, published_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_yt_stats ON yt_stats(video_id, taken_at);
+CREATE TABLE IF NOT EXISTS yt_report (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_key  TEXT NOT NULL,
+    video_id     TEXT,                    -- NULL = whole channel
+    report       TEXT NOT NULL,           -- totals / daily / country / traffic / retention / channel_daily
+    dim_value    TEXT NOT NULL DEFAULT '',
+    metric       TEXT NOT NULL,
+    value        REAL,
+    window_start TEXT, window_end TEXT,
+    fetched_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_yt_report ON yt_report(channel_key, video_id, report);
+CREATE TABLE IF NOT EXISTS yt_manual (     -- owner-entered YouTube Studio / Earn-tab figures (not API data)
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_key TEXT NOT NULL,
+    metric      TEXT NOT NULL,           -- qualified_views / watch_hours_12m / subscribers
+    value       REAL NOT NULL,
+    as_of       TEXT NOT NULL,           -- date shown on the Earn tab
+    note        TEXT,
+    entered_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS yt_sync_run (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,           -- stats / reports / prune / purge
+    channel_key TEXT,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    status      TEXT NOT NULL,           -- ok / partial / failed / auth_revoked
+    detail      TEXT
+);
 """
 
 

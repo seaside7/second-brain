@@ -24,7 +24,9 @@ import config
 import render
 from schema import now
 
-SCOPES = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.force-ssl']
+# Upload + write scopes (Phase 1), read-only analytics scopes (Phase F1). Monetary scope is deferred to F2.
+SCOPES = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.force-ssl',
+          'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly']
 EXPECTED = {   # key -> how to recognise the right channel during authorization
     'yt_en': {'title': 'Ancient Unveiled', 'handle': '@ancientunveiledtv', 'id': 'UC8wzJAKa9v3BS_ztbjU6s4A', 'lang': 'en'},
     'yt_id': {'title': 'Tabir Peradaban', 'handle': None, 'id': None, 'lang': 'id'},
@@ -37,7 +39,9 @@ class YouTubeError(Exception):
 
 
 class AuthError(YouTubeError):
-    pass
+    def __init__(self, msg: str, *, revoked: bool = False):
+        super().__init__(msg)
+        self.revoked = revoked   # Google rejected the refresh token (invalid_grant): revoked or expired
 
 
 def token_path(key: str) -> Path:
@@ -85,13 +89,11 @@ def authorize(conn, key: str, *, out=print) -> dict:
 
 
 # ── authenticated client with refresh + revocation handling ─────────────
-def service(key: str, *, client_factory=None):
-    if client_factory:
-        return client_factory(key)
+def credentials(key: str):
+    """Refreshed credentials for a channel token (raises AuthError; never returns an invalid token)."""
     from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
-    from googleapiclient.discovery import build
     p = token_path(key)
     if not p.exists():
         raise AuthError(f'No OAuth token for {key}; run "studio.py youtube auth {key}" once.')
@@ -100,10 +102,18 @@ def service(key: str, *, client_factory=None):
         try:
             creds.refresh(Request())
         except RefreshError as e:
-            raise AuthError(f'Token for {key} expired or was revoked ({config.redact(str(e))[:120]}); '
-                            f're-run "studio.py youtube auth {key}".')
+            msg = config.redact(str(e))[:120]
+            raise AuthError(f'Token for {key} expired or was revoked ({msg}); '
+                            f're-run "studio.py youtube auth {key}".', revoked='invalid_grant' in str(e))
         p.write_text(creds.to_json(), encoding='utf-8')
-    return build('youtube', 'v3', credentials=creds, cache_discovery=False)
+    return creds
+
+
+def service(key: str, *, client_factory=None):
+    if client_factory:
+        return client_factory(key)
+    from googleapiclient.discovery import build
+    return build('youtube', 'v3', credentials=credentials(key), cache_discovery=False)
 
 
 def assert_channel(conn, svc, key: str) -> str:

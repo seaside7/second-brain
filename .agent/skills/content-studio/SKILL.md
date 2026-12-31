@@ -14,7 +14,15 @@ python .agent/skills/content-studio/scripts/studio.py readiness              # c
 python .agent/skills/content-studio/scripts/studio.py run-episode "<docx>"   # research -> QA loop -> Gate 1
 python .agent/skills/content-studio/scripts/studio.py status [--job N]
 python .agent/skills/content-studio/scripts/studio.py bot --once             # process Gate 1 callbacks
+python .agent/skills/content-studio/scripts/studio.py analytics stats        # YouTube statistics (Data API, every 6 h)
+python .agent/skills/content-studio/scripts/studio.py analytics reports      # Analytics reports (daily 06:00 WIB, 7-day re-pull)
+python .agent/skills/content-studio/scripts/studio.py analytics sync-all     # stats + reports + 30-day prune
+python .agent/skills/content-studio/scripts/studio.py analytics manual-set --channel yt_en --metric subscribers --value 120 --as-of 2026-12-31
+python .agent/skills/content-studio/scripts/studio.py analytics purge --channel yt_en   # delete one channel's API data
+python .agent/skills/content-studio/scripts/studio.py analytics status
 ```
+
+Analytics (phase F1) is read-only on YouTube and free. API data is kept 30 days and purged on revocation. Owner-entered Earn-tab figures are kept until deleted. Monetary scope and revenue are phase F2 and are not requested.
 
 ## Code
 

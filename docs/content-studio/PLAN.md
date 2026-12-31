@@ -116,7 +116,7 @@ Principles: keep it simple, reuse existing integrations, no unnecessary subscrip
 | C | Full narration, subtitles, Higgsfield adapter, 3 test scenes, visual gate | Higgsfield credits (estimate shown first) | 1-2 sessions |
 | D | Remaining scenes, music/SFX mixing, FFmpeg assembly on the PC, video QA, Drive archive | Higgsfield credits | 2 sessions |
 | E | Gate 2 previews, YouTube upload (OAuth per channel, channel IDs verified), dry-run first | none (YouTube API is free) | 1 session |
-| F | YouTube Analytics sync + Studio dashboard tab | none | 1-2 sessions |
+| F | YouTube Analytics sync + Studio dashboard tab. **F1 built 2026-12-31**: statistics every 6 h, Analytics reports daily 06:00 WIB with 7-day re-pull, retention curve, geography, traffic sources, owner-entered YPP figures, Analytics sub-tab in the Content Tracker. **F2 (pending)**: monetary scope and revenue, after monetization is active. | none | 1-2 sessions |
 
 ---
 
