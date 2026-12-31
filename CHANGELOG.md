@@ -9,6 +9,7 @@ names, and personal data. This file is copied verbatim, so it reads the same in 
 ## 2026-12-31
 
 ### Added
+- YouTube analytics for the owner's content channels (AI Content Studio, phase F1): statistics every six hours, Analytics reports daily at 06:00 WIB, a retention curve, audience geography and traffic sources, an Analytics view in the Content Tracker with channel and episode filters, and a Partner Program panel with owner-entered figures. Read-only, and API data is kept 30 days.
 - Static public website for the AI Content Studio product: homepage, privacy policy and terms of service. No sign-in, forms, cookies or analytics. Served over HTTPS by nginx with Let's Encrypt; source in `sites/contentstudio/`.
 
 ## 2026-07-18
