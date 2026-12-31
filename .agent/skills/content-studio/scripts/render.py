@@ -29,7 +29,7 @@ def ffprobe_bin() -> str:
     return str(cand) if cand.exists() else 'ffprobe'
 
 
-def run(args: list, cwd: Path, timeout=900) -> str:
+def run(args: list, cwd: Path, timeout=3600) -> str:
     p = subprocess.run([ffmpeg_bin(), '-hide_banner', '-y', *map(str, args)], cwd=str(cwd),
                        capture_output=True, text=True, timeout=timeout, encoding='utf-8', errors='replace')
     if p.returncode != 0:
@@ -95,7 +95,8 @@ def synth_clang(out: Path) -> None:
 def image_clip(img: Path, seconds: float, out: Path, *, zoom_in=True, label=None, card=None) -> None:
     frames = max(1, int(round(seconds * FPS)))
     z = "min(zoom+0.0009,1.14)" if zoom_in else "if(eq(on,1),1.14,max(zoom-0.0009,1.0))"
-    vf = (f'scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},'
+    sw, sh = int(W * 1.5), int(H * 1.5)
+    vf = (f'scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},'
           f"zoompan=z='{z}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS}"
           f'{overlay_filters(out.parent, out.stem, label=label, card=card)},'
           f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')

@@ -265,8 +265,17 @@ def generate_and_render(conn, job_id, script, beats, excerpt_n, *, out=print) ->
         music = d / 'assets' / 'music_bed_full.wav'
     results = {}
     for lang in ('en', 'id'):
+        ckpt = d / 'work' / f'full_{lang}' / 'render_result.json'
+        sig = artifacts.sha256({'beats': beats, 'audio': [str(p) for p in audio[lang]], 'music': str(music)})
+        if ckpt.exists():
+            saved = json.loads(ckpt.read_text(encoding='utf-8'))
+            if saved.get('sig') == sig and all(Path(saved['result'][k]).exists() for k in ('final', 'srt', 'thumbnail', 'review')):
+                results[lang] = saved['result']
+                out(f'  {lang.upper()}: reusing finished render (checkpoint)')
+                continue
         results[lang] = render_language(d, lang, script, beats, visuals, extra, photo, audio[lang], music,
                                         {'whoosh': whoosh, 'metal': clang})
+        ckpt.write_text(json.dumps({'sig': sig, 'result': results[lang]}, ensure_ascii=False, default=str), encoding='utf-8')
         out(f'  rendered {lang.upper()}: {results[lang]["qa"]["duration_s"]}s, QA {"PASS" if results[lang]["qa"]["passed"] else "CHECK"}')
     if conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'ASSEMBLING':
         sm.transition(conn, job_id, 'VIDEO_QA', reason='both languages rendered')
