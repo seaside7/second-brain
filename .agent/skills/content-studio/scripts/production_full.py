@@ -306,27 +306,46 @@ def render_language(d, lang, script, beats, visuals, extra, photo, parts, music,
     lead = render.LEAD_IN
     spans = [(a + lead, b + lead) for a, b in raw]
     total = render.duration(narr) + lead + 0.1
-    clips = []
+    beat_durs = []
     for i, b in enumerate(beats):
         start = 0.0 if i == 0 else spans[i][0]
         end = spans[i + 1][0] if i + 1 < len(spans) else total
-        dur = end - start
+        beat_durs.append(end - start)
+    lens, _ = render.xfade_plan(beat_durs)
+    clips, overlays = [], []
+    for i, b in enumerate(beats):
+        dur = lens[i]                                        # beat length plus the crossfade into the next beat
         o = work / f'clip{b["beat"]:02d}.mp4'
         card = (b.get('card') or {}).get(lang) or (REF_PILOT.get(b['beat']) or {}).get(lang)
+        if card:
+            # Rule 24: one brief line on screen. Further references go to the video description.
+            card = card.split('\n')[0].strip()
         label = (b.get('label') or {}).get(lang)            # only reconstruction-type labels (rule 11)
+        style = 'pull' if 'out' in (b.get('motion') or '') else render.style_for(i)
         if b['type'] == 'animation':
-            render.video_clip(visuals[b['beat']], dur, o, label=label, card=card)
+            render.video_clip(visuals[b['beat']], dur, o, style=style, label=label, card=card)
         elif b['type'] in ('image', 'reuse'):
-            render.image_clip(visuals[b['beat']], dur, o, zoom_in='out' not in (b.get('motion') or ''), label=label, card=card)
+            render.image_clip(visuals[b['beat']], dur, o, style=style, label=label, card=card)
         elif b['type'] == 'photo':
             render.photo_clip(photo, dur, o, credit=b['credit'][lang], card=card)
         elif b['type'] == 'card':
-            render.card_clip(extra['vitrine'], dur, o, title=b['title'][lang], lines=b['lines'][lang])
+            render.card_clip(extra['vitrine'], dur, o, title=b['title'][lang], lines=b.get('lines', {}).get(lang), label=label)
         clips.append(o)
+        if label or card:
+            t0 = spans[i][0] if i else 0.0
+            width = max(len(t) * size * 0.55 for t, size in render.overlay_lines(label, card))
+            x0 = (render.W - width) / 2
+            overlays.append({'name': f'overlay_beat{b["beat"]:02d}', 't0': t0, 't1': t0 + beat_durs[i],
+                             'x0': x0, 'y0': render.OVERLAY_Y, 'x1': x0 + width,
+                             'y1': render.OVERLAY_Y + render.overlay_block_height(label, card)})
     subs = work / 'subs.ass'
-    render.write_ass(paras, spans, subs)
+    sub_events = render.write_ass(paras, spans, subs)
     srt = d / 'final' / f'{script["episode_code"]}_{lang.upper()}.srt'
     render.write_srt(paras, spans, srt)
+    for t0, t1, lines in sub_events:
+        width = max(len(x) for x in lines) * render.SUB_FONT * 0.55
+        x0 = (render.W - width) / 2
+        overlays.append({'name': 'subtitles', 't0': t0, 't1': t1, 'x0': x0, 'y0': 1250, 'x1': x0 + width, 'y1': 1400})
     events = []
     for i, b in enumerate(beats):
         f = sfx.get(b.get('sfx') or '')
@@ -338,8 +357,17 @@ def render_language(d, lang, script, beats, visuals, extra, photo, parts, music,
     name = f'{script["episode_code"]}_{lang.upper()}'
     tmp = work / f'{name}.mp4'
     cta_arg = (cta, raw[-1][1] + render.LEAD_IN + 0.3, cta_secs) if cta else None
-    intel = render.assemble(clips, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events], subs, tmp,
-                            label=None, music_until=raw[-1][1], fade_out=0.6, cta=cta_arg)
+    intel = render.assemble(clips, beat_durs, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events],
+                            subs, tmp, label=None, music_until=raw[-1][1], fade_out=0.6, cta=cta_arg)
+    if cta:
+        words = cta[0].split()
+        mid = max(1, len(words) // 2 + (1 if len(words) % 2 else 0))
+        cta_lines = [' '.join(words[:mid]), ' '.join(words[mid:])]
+        cta_longest = max(len(x) for x in cta_lines)
+        cta_fs = min(92, int(960 / (0.6 * max(1, cta_longest))))
+        cta_w = cta_longest * cta_fs * 0.6
+        overlays.append({'name': 'cta', 't0': cta_arg[1], 't1': cta_arg[1] + cta_secs,
+                         'x0': (render.W - cta_w) / 2, 'y0': 600, 'x1': (render.W + cta_w) / 2, 'y1': 900})
     final = d / 'final' / f'{name}.mp4'
     final.write_bytes(tmp.read_bytes())
     q = render.qa(final, max_seconds=config.get_float('MAX_DURATION_SECONDS') if config.get('MAX_DURATION_SECONDS') else 180,
@@ -348,6 +376,13 @@ def render_language(d, lang, script, beats, visuals, extra, photo, parts, music,
     q['checks']['opening_intelligibility'] = bool(intel.get('passed'))
     if cta:
         q['checks']['cta_shown'] = render.duration(final) - (raw[-1][1] + render.LEAD_IN) >= cta_secs
+    # Visual QA (rendering standards): measured on the rendered file; contact sheets for inspection
+    import visual_qa as VQ
+    sync_spans = [(0.0, 0.0)] + spans[1:]
+    vis = VQ.visual_report(final, events=sub_events, overlays=overlays, timeline=intel['timeline'],
+                           spans=sync_spans, out_dir=d / 'final' / 'qa', stem=name)
+    q['visual'] = vis
+    q['checks'].update({f'visual_{k}': v for k, v in vis['checks'].items()})
     q['passed'] = all(q['checks'].values())
     thumb = d / 'final' / f'{name}_thumbnail.jpg'
     if extra.get('thumbnail') and not cta:                 # v1 behaviour; revisions handle thumbnails separately

@@ -39,6 +39,13 @@ The pipeline loads this file; QA checks marked [QA] are enforced in code (`rende
 19. Set the custom thumbnail only after processing; if YouTube refuses (eligibility), report it, never work around it.
 20. Public publishing requires a separate explicit owner approval.
 
+## Rendering (docs/content-studio/RENDER_STANDARDS.md)
+21. Cinematic motion only: no frozen frames, slow camera moves on every still (push, pull, pan, drift), an animation that ends early continues with a camera move on its last frame. Free FFmpeg motion before paid animation. [QA: frozen_frames, transitions_no_dip]
+22. Natural transitions: 0.4 s crossfades between beats, starting on the narration boundary; no dip to black; no excessive zoom, shake or repeated motion. [QA: transitions_no_dip, scene_sync]
+23. One burned-in subtitle layer, at most two lines of 24 characters, inside the Shorts safe area. Accurate SRT kept for accessibility. [QA: subtitles]
+24. One text element at a time (one brief label or key fact, e.g. "SAQQARA BIRD — 2,000 YEARS AGO"); no dense information cards; the artifact shown clearly; references in the video description; qualifications stay in the narration. Nothing inside YouTube's interface zones. [QA: layout_no_overlap, mobile contact sheets]
+25. Visual inspection of the contact sheets (plain and with the simulated YouTube UI) before Gate 2 approval. These rules apply automatically to EP002 onward, in English and Indonesian. [QA: all visual checks]
+
 ## Standing QA checklist (every final video)
 - 1080x1920, H.264/AAC, <= 180 s, -14 LUFS (+/- 2), true peak <= -0.5 dBFS
 - Opening intelligibility (rule 13)
@@ -47,3 +54,4 @@ The pipeline loads this file; QA checks marked [QA] are enforced in code (`rende
 - Captions match the approved script version; SRT exported
 - Thumbnail follows rules 1-6
 - Manifest lists sources, licences, costs and `containsSyntheticMedia: true`
+- Visual QA (rule 25): no frozen frames over 1 s, no dips to black between beats, brightness in range, subtitles at most two lines and correctly timed, no overlapping or UI-hidden text, beats in sync with the narration; contact sheets inspected

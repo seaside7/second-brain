@@ -52,3 +52,7 @@ AI disclosure, audio clarity, image reuse >= 80%, revision-only regeneration, ap
 - Never publish, generate paid media or deploy unless the owner explicitly enables that phase.
 - Never put credentials in code, logs, DB text, Telegram or chat.
 - Never depict prophets; label illustrative reconstructions; paraphrase Bible passages.
+
+## Rendering and visual QA
+
+The renderer follows docs/content-studio/RENDER_STANDARDS.md (EDITORIAL_RULES 21-25). Every render writes the visual QA report to `final/qa/` (contact sheets, with and without a simulated YouTube UI) and merges its checks into the QA result: frozen frames, dips to black, brightness, subtitles, layout and UI zones, scene sync. Review the contact sheets before the Gate 2 approval. Tests: `tests/test_content_render_standards.py`.

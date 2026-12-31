@@ -2,6 +2,14 @@
 
 All commands run with cwd = the working folder so filter arguments use plain
 relative file names (no Windows drive-letter escaping in filter graphs).
+
+Rendering standards (EDITORIAL_RULES 21-25, docs/content-studio/RENDER_STANDARDS.md):
+- Motion: every still gets a slow Ken Burns move (push, pull or pan). An animation that ends before its
+  beat is followed by a camera move on its last frame, never a frozen clone.
+- Transitions: 0.4 s crossfades between beats, synchronised with the narration boundaries (no dip to black).
+- Subtitles: one burned-in layer, at most two lines of 24 characters, inside the Shorts safe area.
+  Viewer-controlled YouTube CC is handled by the separate SRT file.
+- Text: one overlay element at a time (one label or one key fact). No stacked information cards.
 """
 from __future__ import annotations
 
@@ -13,6 +21,18 @@ from pathlib import Path
 import config
 
 W, H, FPS = 1080, 1920, 30
+SW, SH = 1350, 2400                 # 1.25x headroom for Ken Burns moves (even sizes for yuv420p)
+ZOOM_MAX = 1.10                     # maximum push/pull, kept subtle
+ANIM_MAX_SLOWDOWN = 1.25            # an animation may be slowed by at most 25% to fill its beat
+XFADE = 0.40                        # crossfade between beats (seconds)
+FADE_IN = 0.50                      # from black at the very start
+STYLES = ('push', 'pan_lr', 'pull', 'drift_up', 'pan_rl')
+LINE_CHARS = 24                     # subtitle line length (characters)
+SUB_LINES = 2                       # maximum subtitle lines on screen at once
+SUB_FONT = 60
+SUB_MARGIN_V = 520                  # clear of the bottom YouTube UI (Shorts safe area)
+SUB_MIN_S_RULE = 0.8                # shortest on-screen subtitle event (seconds); QA uses the same value
+OVERLAY_Y = 200                     # the single text overlay (label or key fact), below the top UI
 
 
 class RenderError(Exception):
@@ -91,32 +111,73 @@ def synth_clang(out: Path) -> None:
     run(['-filter_complex', graph, '-map', '[out]', '-ar', '48000', '-ac', '2', out.name], out.parent)
 
 
-# ── visuals ──────────────────────────────────────────────────────────────
-def image_clip(img: Path, seconds: float, out: Path, *, zoom_in=True, label=None, card=None) -> None:
-    frames = max(1, int(round(seconds * FPS)))
-    z = "min(zoom+0.0009,1.14)" if zoom_in else "if(eq(on,1),1.14,max(zoom-0.0009,1.0))"
-    sw, sh = int(W * 1.5), int(H * 1.5)
-    vf = (f'scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},'
-          f"zoompan=z='{z}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS}"
-          f'{overlay_filters(out.parent, out.stem, label=label, card=card)},'
-          f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')
-    run(['-i', img.name if img.parent == out.parent else str(img), '-vf', vf, '-frames:v', frames,
-         '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an', out.name], out.parent)
+# ── visuals: motion ──────────────────────────────────────────────────────
+def style_for(index: int) -> str:
+    """Rotate the Ken Burns moves so neighbouring beats do not repeat the same motion."""
+    return STYLES[index % len(STYLES)]
 
 
-def video_clip(src: Path, seconds: float, out: Path, *, label=None, card=None) -> None:
-    """Fit an animation to the beat: slow it down (max 1.8x) or trim; never loop visibly."""
+def kenburns_expr(frames: int, style: str) -> str:
+    """zoompan expression for one still. Input must be SW x SH. Moves are slow and capped at ZOOM_MAX."""
+    n = max(2, frames)
+    step = (ZOOM_MAX - 1.0) / n
+    center_x, center_y = 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'
+    if style == 'push':
+        z, x, y = f'min(zoom+{step:.7f},{ZOOM_MAX})', center_x, center_y
+    elif style == 'pull':
+        z, x, y = f'if(eq(on,1),{ZOOM_MAX},max(zoom-{step:.7f},1.0))', center_x, center_y
+    elif style == 'pan_lr':
+        z, x, y = '1.08', f'(iw-iw/zoom)*on/{n}', center_y
+    elif style == 'pan_rl':
+        z, x, y = '1.08', f'(iw-iw/zoom)*(1-on/{n})', center_y
+    elif style == 'drift_up':
+        z, x, y = '1.08', center_x, f'(ih-ih/zoom)*(1-on/{n})'
+    else:
+        raise RenderError(f'unknown camera move: {style}')
+    return f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS}"
+
+
+def still_chain(seconds: float, style: str, overlays: str = '') -> str:
+    frames = max(1, round(seconds * FPS))
+    return (f'scale={SW}:{SH}:force_original_aspect_ratio=increase,crop={SW}:{SH},'
+            f'{kenburns_expr(frames, style)}{overlays},setsar=1,format=yuv420p')
+
+
+_CODEC = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an']
+
+
+def image_clip(img: Path, seconds: float, out: Path, *, style: str = 'push', label=None, card=None) -> None:
+    frames = max(1, round(seconds * FPS))
+    vf = still_chain(seconds, style, overlay_filters(out.parent, out.stem, label=label, card=card))
+    run(['-i', img.name if img.parent == out.parent else str(img), '-vf', vf, '-frames:v', frames, *_CODEC, out.name],
+        out.parent)
+
+
+def video_clip(src: Path, seconds: float, out: Path, *, style: str = 'push', label=None, card=None) -> None:
+    """Fit an animation to its beat without freezing it. The animation plays at up to ANIM_MAX_SLOWDOWN
+    speed, then (if it ends early) a slow camera move continues on its last frame."""
     d = duration(src)
-    k = min(max(seconds / d, 1.0), 1.8)
-    vf = (f'setpts={k:.4f}*PTS,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},'
-          f'tpad=stop_mode=clone:stop_duration={max(0.0, seconds - d * k):.2f}'
-          f'{overlay_filters(out.parent, out.stem, label=label, card=card)},'
-          f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')
-    run(['-i', src.name if src.parent == out.parent else str(src), '-vf', vf, '-t', f'{seconds:.3f}',
-         '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an', out.name], out.parent)
+    k = min(max(seconds / d, 1.0), ANIM_MAX_SLOWDOWN)
+    anim = min(seconds, d * k)
+    tail = seconds - anim
+    ov = overlay_filters(out.parent, out.stem, label=label, card=card)
+    src_arg = src.name if src.parent == out.parent else str(src)
+    anim_chain = (f'setpts={k:.4f}*PTS,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},'
+                  f'trim=duration={anim:.3f},setpts=PTS-STARTPTS')
+    if tail < 0.05:
+        run(['-i', src_arg, '-vf', f'{anim_chain}{ov},setsar=1,format=yuv420p', '-t', f'{seconds:.3f}', *_CODEC, out.name],
+            out.parent)
+        return
+    last = out.parent / f'{out.stem}_last.png'
+    run(['-sseof', '-0.2', '-i', src_arg, '-frames:v', '1', last.name], out.parent)
+    graph = (f'[0:v]{anim_chain}[a];[1:v]{still_chain(tail, style)}[b];'
+             f'[a][b]concat=n=2:v=1:a=0{ov},setsar=1,format=yuv420p[v]')
+    run(['-i', src_arg, '-i', last.name, '-filter_complex', graph, '-map', '[v]', '-t', f'{seconds:.3f}', *_CODEC, out.name],
+        out.parent)
+    last.unlink(missing_ok=True)
 
 
-# ── overlays (labels, reference cards, credits) ──────────────────────────
+# ── overlays: one text element at a time ─────────────────────────────────
 def _txt(cwd: Path, name: str, text: str) -> str:
     """Write overlay text to a file (drawtext textfile=) so no escaping of : ' % is needed."""
     f = cwd / name
@@ -124,53 +185,63 @@ def _txt(cwd: Path, name: str, text: str) -> str:
     return f.name
 
 
+def overlay_lines(label: str | None, card: str | None) -> list[tuple[str, int]]:
+    """The single text element: an optional disclosure line (small) above one key fact (large).
+    Returns (text, font size) per line, top to bottom. Never more than two lines."""
+    out = []
+    if label:
+        out.append((label, 28))
+    if card:
+        out.append((card, 40))
+    return out
+
+
+def overlay_block_height(label: str | None, card: str | None) -> int:
+    return sum(size + 16 for _, size in overlay_lines(label, card))
+
+
 def overlay_filters(cwd: Path, stem: str, *, label: str | None = None, card: str | None = None,
                     credit: str | None = None) -> str:
-    """label: small top-left tag ('AI-generated illustration' / reconstruction note);
-    card: on-screen reference line(s) in a box below the top; credit: photo credit line."""
+    """Returns drawtext filters that start with a comma (or '' when there is nothing to show)."""
     font = _font()
     parts = []
-    if label:
-        parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_label.txt', label)}:fontcolor=white@0.80:"
-                     f"fontsize=30:x=40:y=60:box=1:boxcolor=black@0.40:boxborderw=10")
-    if card:
-        parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_card.txt', card)}:fontcolor=white:"
-                     f"fontsize=44:line_spacing=12:x=(w-text_w)/2:y=240:box=1:boxcolor=black@0.55:boxborderw=24")
+    y = OVERLAY_Y
+    for i, (text, size) in enumerate(overlay_lines(label, card)):
+        parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_overlay{i}.txt', text)}:fontcolor=white:"
+                     f"fontsize={size}:x=(w-text_w)/2:y={y}:box=1:boxcolor=black@0.55:boxborderw=14")
+        y += size + 16
     if credit:
         parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_credit.txt', credit)}:fontcolor=white@0.85:"
-                     f"fontsize=28:x=(w-text_w)/2:y=h-300:box=1:boxcolor=black@0.45:boxborderw=10")
+                     f"fontsize=28:x=(w-text_w)/2:y={OVERLAY_Y + 130}:box=1:boxcolor=black@0.45:boxborderw=10")
     return (',' + ','.join(parts)) if parts else ''
 
 
 def photo_clip(img: Path, seconds: float, out: Path, *, credit: str, card: str | None = None) -> None:
-    """Real photo (licensed): fitted whole over a blurred fill of itself, very slow push-in, credit line.
-    Never labelled as AI."""
-    frames = max(1, int(round(seconds * FPS)))
+    """Real photo (licensed): fitted whole over a blurred fill of itself, slow push-in, credit line.
+    Never labelled as AI. Fades are handled by assemble (crossfades)."""
+    frames = max(1, round(seconds * FPS))
     ov = overlay_filters(out.parent, out.stem, card=card, credit=credit)
     graph = (f'[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:4,eq=brightness=-0.12[bg];'
              f'[b]scale={W - 120}:{H - 700}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2-40,'
-             f"scale={W * 2}:{H * 2},zoompan=z='min(zoom+0.0005,1.06)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS}"
-             f'{ov},fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p[v]')
-    run(['-i', str(img), '-filter_complex', graph, '-map', '[v]', '-frames:v', frames, '-c:v', 'libx264', '-preset', 'medium',
-         '-crf', '18', '-an', out.name], out.parent)
+             f"scale={SW}:{SH},{kenburns_expr(frames, 'push')}"
+             f'{ov},setsar=1,format=yuv420p[v]')
+    run(['-i', str(img), '-filter_complex', graph, '-map', '[v]', '-frames:v', frames, *_CODEC, out.name], out.parent)
 
 
-def card_clip(bg: Path, seconds: float, out: Path, *, title: str, lines: list[str], label: str | None = None) -> None:
-    """Text card for an artifact without a rights-cleared photo: darkened background + title + facts."""
-    frames = max(1, int(round(seconds * FPS)))
+def card_clip(bg: Path, seconds: float, out: Path, *, title: str, lines: list[str] | None = None,
+              label: str | None = None) -> None:
+    """Title card for an artifact without a rights-cleared photo. Shows the title only: the supporting facts
+    belong in the narration and the video description, never as on-screen text blocks."""
+    frames = max(1, round(seconds * FPS))
     font = _font()
     t = _txt(out.parent, f'{out.stem}_title.txt', title)
-    body = _txt(out.parent, f'{out.stem}_body.txt', '\n'.join(lines))
     ov = overlay_filters(out.parent, out.stem, label=label)
-    vf = (f'scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},'
-          f"zoompan=z='min(zoom+0.0004,1.05)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS},"
+    vf = (f'scale={SW}:{SH}:force_original_aspect_ratio=increase,crop={SW}:{SH},'
+          f"{kenburns_expr(frames, 'push')},"
           f'eq=brightness=-0.25:saturation=0.7,'
-          f"drawtext=fontfile='{font}':textfile={t}:fontcolor=white:fontsize=78:x=(w-text_w)/2:y=h*0.36:borderw=4:bordercolor=black@0.6,"
-          f"drawtext=fontfile='{font}':textfile={body}:fontcolor=white@0.92:fontsize=44:line_spacing=18:x=(w-text_w)/2:y=h*0.36+140:"
-          f'box=1:boxcolor=black@0.45:boxborderw=22{ov},'
-          f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')
-    run(['-i', str(bg), '-vf', vf, '-frames:v', frames, '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an', out.name],
-        out.parent)
+          f"drawtext=fontfile='{font}':textfile={t}:fontcolor=white:fontsize=72:x=(w-text_w)/2:y=h*0.40:borderw=4:"
+          f'bordercolor=black@0.6{ov},setsar=1,format=yuv420p')
+    run(['-i', str(bg), '-vf', vf, '-frames:v', frames, *_CODEC, out.name], out.parent)
 
 
 def thumbnail(img: Path, text: str, out: Path) -> None:
@@ -221,24 +292,72 @@ def review_copy(src: Path, out: Path, *, max_mb: float = 48.0) -> Path:
     return out
 
 
+# ── subtitles (one burned-in layer, max two lines) ───────────────────────
+def subtitle_lines(text: str, *, line_chars: int = LINE_CHARS) -> list[str]:
+    """Greedy line breaks at word boundaries, at most line_chars per line (a longer single word stays whole)."""
+    lines, cur = [], ''
+    for w in text.split():
+        cand = f'{cur} {w}'.strip()
+        if len(cand) <= line_chars or not cur:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def subtitle_events(text: str) -> list[list[str]]:
+    """Each on-screen event holds at most SUB_LINES lines. Returns a list of events (each a list of lines)."""
+    lines = subtitle_lines(text)
+    return [lines[i:i + SUB_LINES] for i in range(0, len(lines), SUB_LINES)]
+
+
+def _paragraph_timing(lengths: list[int], a: float, b: float) -> list[tuple[float, float]]:
+    """Split [a, b] across events in proportion to their length, but never below SUB_MIN_S_RULE per event:
+    short events are held for the minimum and the time is taken from the longer ones. Order is kept."""
+    n = len(lengths)
+    total_len = sum(lengths) or 1
+    span = b - a
+    durs = [span * l / total_len for l in lengths]
+    if span >= n * SUB_MIN_S_RULE:
+        for _ in range(n):
+            short = [i for i, d in enumerate(durs) if d < SUB_MIN_S_RULE - 1e-9]
+            if not short:
+                break
+            fixed = {i: SUB_MIN_S_RULE for i in short}
+            rest = [i for i in range(n) if i not in fixed]
+            remaining = span - sum(fixed.values())
+            rest_len = sum(lengths[i] for i in rest) or 1
+            durs = [fixed[i] if i in fixed else remaining * lengths[i] / rest_len for i in range(n)]
+    out, t = [], a
+    for d in durs:
+        out.append((t, t + d))
+        t += d
+    return out
+
+
+def _event_spans(paragraphs: list[str], spans: list[tuple[float, float]]) -> list[tuple[float, float, list[str]]]:
+    """(start, end, lines) per on-screen event, following the narration paragraph by paragraph."""
+    out = []
+    for text, (a, b) in zip(paragraphs, spans):
+        evs = subtitle_events(text)
+        timing = _paragraph_timing([len(' '.join(e)) for e in evs], a, b)
+        out += [(t0, t1, list(e)) for (t0, t1), e in zip(timing, evs)]
+    return out
+
+
 def write_srt(paragraphs: list[str], spans: list[tuple[float, float]], out: Path) -> None:
     def ts(t):
         ms = int(round(t * 1000))
         return f'{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}'
-    n, lines = 0, []
-    for text, (a, b) in zip(paragraphs, spans):
-        parts = chunks(text, max_words=9)
-        total = sum(len(p) for p in parts) or 1
-        t = a
-        for p in parts:
-            dt = (b - a) * len(p) / total
-            n += 1
-            lines += [str(n), f'{ts(t)} --> {ts(t + dt)}', p, '']
-            t += dt
+    lines = []
+    for n, (t0, t1, ev) in enumerate(_event_spans(paragraphs, spans), 1):
+        lines += [str(n), f'{ts(t0)} --> {ts(t1)}', '\n'.join(ev), '']
     out.write_text('\n'.join(lines), encoding='utf-8')
 
 
-# ── subtitles ────────────────────────────────────────────────────────────
 def _ts(t: float) -> str:
     h, rem = divmod(max(0.0, t), 3600)
     m, s = divmod(rem, 60)
@@ -246,6 +365,7 @@ def _ts(t: float) -> str:
 
 
 def chunks(text: str, max_words=6) -> list[str]:
+    """Kept for callers that want word groups; burned-in subtitles use subtitle_events."""
     words = text.split()
     out, cur = [], []
     for w in words:
@@ -258,26 +378,21 @@ def chunks(text: str, max_words=6) -> list[str]:
     return out
 
 
-def write_ass(paragraphs: list[str], spans: list[tuple[float, float]], out: Path) -> None:
-    """Captions follow each paragraph's real audio span; inside a paragraph, chunks are
-    timed by character share (the words themselves are the approved text, unchanged)."""
-    head = ('[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n'
+def write_ass(paragraphs: list[str], spans: list[tuple[float, float]], out: Path) -> list[tuple[float, float, list[str]]]:
+    """Captions follow each paragraph's real audio span. Returns the events written (for layout QA)."""
+    head = ('[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\n\n'
             '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, '
             'Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, '
             'Alignment, MarginL, MarginR, MarginV, Encoding\n'
-            'Style: Cap,Arial,68,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,90,90,520,1\n\n'
+            f'Style: Cap,Arial,{SUB_FONT},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,90,90,{SUB_MARGIN_V},1\n\n'
             '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n')
+    events = _event_spans(paragraphs, spans)
     lines = []
-    for text, (a, b) in zip(paragraphs, spans):
-        parts = chunks(text)
-        total = sum(len(p) for p in parts) or 1
-        t = a
-        for p in parts:
-            dt = (b - a) * len(p) / total
-            safe = p.replace('{', '(').replace('}', ')')
-            lines.append(f'Dialogue: 0,{_ts(t)},{_ts(t + dt)},Cap,,0,0,0,,{safe}')
-            t += dt
+    for t0, t1, ev in events:
+        safe = '\\N'.join(line.replace('{', '(').replace('}', ')') for line in ev)
+        lines.append(f'Dialogue: 0,{_ts(t0)},{_ts(t1)},Cap,,0,0,0,,{safe}')
     out.write_text(head + '\n'.join(lines) + '\n', encoding='utf-8')
+    return events
 
 
 def _font() -> str:
@@ -285,7 +400,7 @@ def _font() -> str:
     return f.replace('\\', '/').replace(':', '\\:')     # filter-graph escaping for drive letters
 
 
-# ── assembly ─────────────────────────────────────────────────────────────
+# ── audio stems and master ───────────────────────────────────────────────
 VOICE_LUFS = -18.0          # narration stem level before the final master
 BG_BASE_GAIN = 0.60         # music bed level when nobody speaks (about -19 dB under the voice)
 LEAD_IN = 0.25              # seconds before the first word (video fade-in finishes first)
@@ -364,14 +479,27 @@ def master(voice: Path, background: Path, out: Path) -> None:
          out.name], out.parent)
 
 
-def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Path, float, float]],
-             subs: Path, out: Path, *, label: str | None = 'AI-generated illustration', lead_in: float = LEAD_IN,
-             music_until: float | None = None, fade_out: float = 1.0,
+# ── assembly: crossfades between beats, aligned to narration ─────────────
+def xfade_plan(beat_durs: list[float], x: float = XFADE) -> tuple[list[float], list[float]]:
+    """Clip lengths and crossfade offsets. Each clip except the last is extended by the crossfade length,
+    so the crossfade begins exactly on the narration boundary and the total stays the sum of the beats."""
+    n = len(beat_durs)
+    lens = [d + x for d in beat_durs[:-1]] + [beat_durs[-1]]
+    offsets = [sum(beat_durs[:k + 1]) for k in range(n - 1)]
+    return lens, offsets
+
+
+def assemble(clips: list[Path], beat_durs: list[float], narration: Path, music: Path,
+             sfx: list[tuple[Path, float, float]], subs: Path, out: Path, *, label: str | None = None,
+             lead_in: float = LEAD_IN, music_until: float | None = None, fade_out: float = 1.0,
              cta: tuple[str, float, float] | None = None) -> dict:
-    """cta: (text, start_seconds on the final timeline, duration). Two centred lines inside the Shorts safe
-    area, fading in and sliding up 40 px over 0.5 s."""
-    """clips: ordered video beats; narration: raw joined voice; sfx: (file, start_seconds, gain) on the
-    voice timeline (lead_in is added here). Returns the opening-intelligibility report."""
+    """clips: one video per beat, each already rendered to xfade_plan(beat_durs)[0] seconds.
+    beat_durs: the narration-aligned duration of each beat (sums to the voice length).
+    sfx: (file, start_seconds, gain) on the voice timeline (lead_in is added here).
+    cta: (text, start_seconds on the final timeline, duration). Two centred lines inside the Shorts safe area.
+    Returns the opening-intelligibility report and the timeline used."""
+    if len(clips) != len(beat_durs):
+        raise RenderError('one clip per beat is required')
     cwd = out.parent
     voice = cwd / f'{out.stem}_voice.wav'
     bg = cwd / f'{out.stem}_bg.wav'
@@ -382,8 +510,11 @@ def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Pa
     intel = opening_intelligibility(voice, bg)
     master(voice, bg, mixed)
     total = duration(voice)
-    lst = cwd / f'{out.stem}_clips.txt'
-    lst.write_text(''.join(f"file '{c.name}'\n" for c in clips), encoding='utf-8')
+    n = len(clips)
+    lens, offsets = xfade_plan(beat_durs)
+    parts = [f'[0:v]fade=t=in:d={FADE_IN}[x0]' if n == 1 else f'[0:v]fade=t=in:d={FADE_IN}[x0]']
+    for k in range(n - 1):
+        parts.append(f'[x{k}][{k + 1}:v]xfade=transition=fade:duration={XFADE}:offset={offsets[k]:.3f}[x{k + 1}]')
     tag = (f"drawtext=fontfile='{_font()}':text='{label}':fontcolor=white@0.70:fontsize=30:x=40:y=60:"
            f"box=1:boxcolor=black@0.35:boxborderw=10," if label else '')
     cta_f = ''
@@ -399,14 +530,21 @@ def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Pa
                  f"borderw=7:bordercolor=black@0.85:box=1:boxcolor=black@0.35:boxborderw=34:"
                  f"x=(w-text_w)/2:y=h*0.40-text_h/2+40*max(0\\,1-(t-{t0:.3f})/0.5):"
                  f"alpha='min(1\\,max(0\\,(t-{t0:.3f})/0.5))':enable='between(t\\,{t0:.3f}\\,{t0 + dur:.3f})',")
-    video = (f"[0:v]subtitles={subs.name},{tag}{cta_f}"
-             f'fade=t=out:st={max(0.0, total - fade_out):.2f}:d={fade_out},format=yuv420p[vout]')
-    run(['-f', 'concat', '-safe', '0', '-i', lst.name, '-i', mixed.name, '-filter_complex',
-         video + (f';[1:a]afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2[aout]' if not music_until else ';[1:a]anull[aout]'),
+    last = f'x{n - 1}'
+    parts.append(f"[{last}]subtitles={subs.name},{tag}{cta_f}"
+                 f'fade=t=out:st={max(0.0, total - fade_out):.2f}:d={fade_out},format=yuv420p[vout]')
+    audio = (f';[{n}:a]afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2[aout]' if not music_until
+             else f';[{n}:a]anull[aout]')
+    inputs = []
+    for c in clips:
+        inputs += ['-i', c.name if c.parent == cwd else str(c)]
+    run([*inputs, '-i', mixed.name, '-filter_complex', ';'.join(parts) + audio,
          '-map', '[vout]', '-map', '[aout]', '-t', f'{total:.3f}',
          '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-r', FPS, '-pix_fmt', 'yuv420p',
          '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', out.name], cwd, timeout=1800)
-    return intel
+    return {**intel, 'timeline': {'beat_starts': [round(sum(beat_durs[:i]), 3) for i in range(n)],
+                                  'beat_durations': [round(d, 3) for d in beat_durs], 'voice_s': round(total, 3),
+                                  'crossfade_s': XFADE, 'crossfade_offsets': [round(o, 3) for o in offsets]}}
 
 
 # ── technical QA ─────────────────────────────────────────────────────────

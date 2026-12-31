@@ -424,16 +424,21 @@ def render_preview(d: Path, voice_key: str, paras: list[str], audio_parts: list[
     lead = render.LEAD_IN
     spans = [(a + lead, b + lead) for a, b in raw_spans]              # final (video) timeline
     total = render.duration(narr) + lead + 0.1
-    clips = []
+    beat_durs = []
     for i, b in enumerate(beats):
         start = 0.0 if i == 0 else spans[i][0]
         end = spans[i + 1][0] if i + 1 < len(spans) else total
+        beat_durs.append(end - start)
+    lens, _ = render.xfade_plan(beat_durs)
+    clips = []
+    for i, b in enumerate(beats):
         out = work / f'clip{i + 1}.mp4'
         src = visuals[b['beat']]
+        style = 'pull' if 'out' in (b.get('motion') or '') else render.style_for(i)
         if b['type'] == 'animation':
-            render.video_clip(src, end - start, out)
+            render.video_clip(src, lens[i], out, style=style)
         else:
-            render.image_clip(src, end - start, out, zoom_in='out' not in (b.get('motion') or ''))
+            render.image_clip(src, lens[i], out, style=style)
         clips.append(out)
     subs = work / 'subs.ass'
     render.write_ass(paras, spans, subs)
@@ -456,7 +461,7 @@ def render_preview(d: Path, voice_key: str, paras: list[str], audio_parts: list[
             tgt.write_bytes(f.read_bytes())
     out = d / 'previews' / f'EP001_preview_{voice_key}.mp4'
     tmp = work / out.name
-    intel = render.assemble(clips, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events], subs, tmp)
+    intel = render.assemble(clips, beat_durs, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events], subs, tmp)
     out.write_bytes(tmp.read_bytes())
     return out, intel
 

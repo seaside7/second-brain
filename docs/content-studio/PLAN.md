@@ -107,6 +107,10 @@ Principles: keep it simple, reuse existing integrations, no unnecessary subscrip
 
 ---
 
+## 5a. Rendering standards (2026-12-31, after the EP001 review)
+
+Permanent rules in `docs/content-studio/RENDER_STANDARDS.md` and EDITORIAL_RULES 21-25. Summary: cinematic camera moves on every still and no frozen frames; 0.4 s crossfades on the narration boundaries, no dip to black; one burned-in subtitle layer of at most two lines inside the Shorts safe area; one text element at a time and no stacked information cards; a measured visual QA gate (`visual_qa.py`) with contact sheets for inspection before Gate 2. The new standards apply automatically to EP002 onward, in English and Indonesian. Published EP001 is not re-rendered or re-uploaded.
+
 ## 6. Implementation phases (each needs owner OK before paid calls)
 
 | Phase | Scope | Paid calls | Effort |
