@@ -293,12 +293,16 @@ def generate_and_render(conn, job_id, script, beats, excerpt_n, *, out=print) ->
     return {'job_id': job_id, 'results': results, 'manifest': str(manifest)}
 
 
-def render_language(d, lang, script, beats, visuals, extra, photo, parts, music, sfx) -> dict:
-    work = d / 'work' / f'full_{lang}'
+def render_language(d, lang, script, beats, visuals, extra, photo, parts, music, sfx, *, segments=None, cta=None,
+                    work_name=None) -> dict:
+    """segments: narration text per beat (defaults to the script paragraphs). cta: on-screen comment prompt
+    shown for ~3 s after the final question (EDITORIAL_RULES 8). No blanket AI overlay (rule 10)."""
+    work = d / 'work' / (work_name or f'full_{lang}')
     work.mkdir(parents=True, exist_ok=True)
-    paras = script['languages'][lang]['narration']
+    paras = segments or script['languages'][lang]['narration']
     narr = work / 'narration.wav'
-    raw = render.concat_narration(parts, narr, tail=2.0)                # Doc: pause two seconds at the end
+    cta_secs = 3.0 if cta else 0.0
+    raw = render.concat_narration(parts, narr, tail=max(2.0, cta_secs + 0.6))
     lead = render.LEAD_IN
     spans = [(a + lead, b + lead) for a, b in raw]
     total = render.duration(narr) + lead + 0.1
@@ -309,7 +313,7 @@ def render_language(d, lang, script, beats, visuals, extra, photo, parts, music,
         dur = end - start
         o = work / f'clip{b["beat"]:02d}.mp4'
         card = (b.get('card') or {}).get(lang) or (REF_PILOT.get(b['beat']) or {}).get(lang)
-        label = (b.get('label') or {}).get(lang) or LABEL_AI[lang]
+        label = (b.get('label') or {}).get(lang)            # only reconstruction-type labels (rule 11)
         if b['type'] == 'animation':
             render.video_clip(visuals[b['beat']], dur, o, label=label, card=card)
         elif b['type'] in ('image', 'reuse'):
@@ -317,8 +321,7 @@ def render_language(d, lang, script, beats, visuals, extra, photo, parts, music,
         elif b['type'] == 'photo':
             render.photo_clip(photo, dur, o, credit=b['credit'][lang], card=card)
         elif b['type'] == 'card':
-            render.card_clip(extra['vitrine'], dur, o, title=b['title'][lang], lines=b['lines'][lang],
-                             label={'en': 'AI-generated background', 'id': 'Latar ilustrasi AI'}[lang])
+            render.card_clip(extra['vitrine'], dur, o, title=b['title'][lang], lines=b['lines'][lang])
         clips.append(o)
     subs = work / 'subs.ass'
     render.write_ass(paras, spans, subs)
@@ -334,19 +337,23 @@ def render_language(d, lang, script, beats, visuals, extra, photo, parts, music,
             (work / f.name).write_bytes(f.read_bytes())
     name = f'{script["episode_code"]}_{lang.upper()}'
     tmp = work / f'{name}.mp4'
+    cta_arg = (cta, raw[-1][1] + render.LEAD_IN + 0.3, cta_secs) if cta else None
     intel = render.assemble(clips, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events], subs, tmp,
-                            label=None, music_until=raw[-1][1], fade_out=0.8)
+                            label=None, music_until=raw[-1][1], fade_out=0.6, cta=cta_arg)
     final = d / 'final' / f'{name}.mp4'
     final.write_bytes(tmp.read_bytes())
     q = render.qa(final, max_seconds=config.get_float('MAX_DURATION_SECONDS') if config.get('MAX_DURATION_SECONDS') else 180,
                   target_lufs=config.get_float('TARGET_LOUDNESS_LUFS'))
     q['opening'] = intel
     q['checks']['opening_intelligibility'] = bool(intel.get('passed'))
+    if cta:
+        q['checks']['cta_shown'] = render.duration(final) - (raw[-1][1] + render.LEAD_IN) >= cta_secs
     q['passed'] = all(q['checks'].values())
     thumb = d / 'final' / f'{name}_thumbnail.jpg'
-    tw = work / 'thumb.jpg'
-    render.thumbnail(extra['thumbnail'], THUMB_TEXT[lang], tw)
-    thumb.write_bytes(tw.read_bytes())
+    if extra.get('thumbnail') and not cta:                 # v1 behaviour; revisions handle thumbnails separately
+        tw = work / 'thumb.jpg'
+        render.thumbnail(extra['thumbnail'], THUMB_TEXT[lang], tw)
+        thumb.write_bytes(tw.read_bytes())
     review = render.review_copy(final, work / f'{name}_review720.mp4')
     return {'final': str(final), 'srt': str(srt), 'thumbnail': str(thumb), 'review': str(review), 'qa': q,
             'title': script['languages'][lang]['title']}
@@ -363,7 +370,9 @@ def write_manifest(conn, job_id, d, results) -> Path:
          'music_sfx': 'original, synthesized locally with FFmpeg (no third-party licence)',
          'ai_assets': [a for a in assets if a['provider'] == 'higgsfield'],
          'narration': [a for a in assets if a['provider'] == 'elevenlabs'],
-         'cost_idr': {'this_job': budget.committed(conn, job_id=job_id)}}
+         'cost_idr': {'this_job': budget.committed(conn, job_id=job_id)},
+         'youtube': {'containsSyntheticMedia': True, 'default_privacy': 'private',
+                     'note': 'altered/synthetic content disclosure required (EDITORIAL_RULES 12)'}}
     f = d / 'final' / 'EP001_manifest.json'
     f.write_text(json.dumps(m, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
     return f

@@ -182,6 +182,31 @@ def thumbnail(img: Path, text: str, out: Path) -> None:
     run(['-i', str(img), '-vf', vf, '-frames:v', '1', '-q:v', '2', out.name], out.parent)
 
 
+def _balanced_lines(text: str) -> tuple[str, str]:
+    words = text.split()
+    if len(words) < 2:
+        return text, ''
+    best = min(range(1, len(words)), key=lambda i: max(len(' '.join(words[:i])), len(' '.join(words[i:]))))
+    return ' '.join(words[:best]), ' '.join(words[best:])
+
+
+def thumbnail_pro(img: Path, text: str, out: Path) -> None:
+    """Dedicated thumbnail (EDITORIAL_RULES 1-5): cinematic image, top contrast band, vignette, balanced two-line
+    headline (first line white, second line gold), heavy outline + shadow for phone readability."""
+    l1, l2 = _balanced_lines(text)
+    longest = max(len(l1), len(l2))
+    fs = min(150, int(1000 / (0.62 * max(1, longest))))
+    font = _font()
+    t1 = _txt(out.parent, f'{out.stem}_l1.txt', l1)
+    t2 = _txt(out.parent, f'{out.stem}_l2.txt', l2)
+    common = f"fontfile='{font}':fontsize={fs}:borderw=12:bordercolor=black@0.9:shadowx=6:shadowy=8:shadowcolor=black@0.6:x=(w-text_w)/2"
+    vf = (f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},eq=contrast=1.12:saturation=1.15,vignette=angle=PI/4.5,'
+          f'drawbox=x=0:y=0:w=iw:h=ih*0.40:color=black@0.18:t=fill,drawbox=x=0:y=0:w=iw:h=ih*0.30:color=black@0.22:t=fill,'
+          f"drawtext={common}:textfile={t1}:fontcolor=white:y=h*0.07"
+          + (f",drawtext={common}:textfile={t2}:fontcolor=#FFC93C:y=h*0.07+{int(fs * 1.12)}" if l2 else ''))
+    run(['-i', str(img), '-vf', vf, '-frames:v', '1', '-q:v', '2', out.name], out.parent)
+
+
 def review_copy(src: Path, out: Path, *, max_mb: float = 48.0) -> Path:
     """720p copy small enough for the Telegram bot upload limit (masters stay full quality on the PC)."""
     for crf in (28, 31, 34):
@@ -337,7 +362,10 @@ def master(voice: Path, background: Path, out: Path) -> None:
 
 def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Path, float, float]],
              subs: Path, out: Path, *, label: str | None = 'AI-generated illustration', lead_in: float = LEAD_IN,
-             music_until: float | None = None, fade_out: float = 1.0) -> dict:
+             music_until: float | None = None, fade_out: float = 1.0,
+             cta: tuple[str, float, float] | None = None) -> dict:
+    """cta: (text, start_seconds on the final timeline, duration). Two centred lines inside the Shorts safe
+    area, fading in and sliding up 40 px over 0.5 s."""
     """clips: ordered video beats; narration: raw joined voice; sfx: (file, start_seconds, gain) on the
     voice timeline (lead_in is added here). Returns the opening-intelligibility report."""
     cwd = out.parent
@@ -354,7 +382,20 @@ def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Pa
     lst.write_text(''.join(f"file '{c.name}'\n" for c in clips), encoding='utf-8')
     tag = (f"drawtext=fontfile='{_font()}':text='{label}':fontcolor=white@0.70:fontsize=30:x=40:y=60:"
            f"box=1:boxcolor=black@0.35:boxborderw=10," if label else '')
-    video = (f"[0:v]subtitles={subs.name},{tag}"
+    cta_f = ''
+    if cta:
+        text, t0, dur = cta
+        words = text.split()
+        mid = max(1, len(words) // 2 + (1 if len(words) % 2 else 0))
+        lines = ' '.join(words[:mid]) + '\n' + ' '.join(words[mid:])
+        longest = max(len(x) for x in lines.split('\n'))
+        fs = min(92, int(960 / (0.6 * max(1, longest))))
+        tf = _txt(cwd, f'{out.stem}_cta.txt', lines)
+        cta_f = (f"drawtext=fontfile='{_font()}':textfile={tf}:fontcolor=#FFD34D:fontsize={fs}:line_spacing=6:text_align=C:"
+                 f"borderw=7:bordercolor=black@0.85:box=1:boxcolor=black@0.35:boxborderw=34:"
+                 f"x=(w-text_w)/2:y=h*0.40-text_h/2+40*max(0\\,1-(t-{t0:.3f})/0.5):"
+                 f"alpha='min(1\\,max(0\\,(t-{t0:.3f})/0.5))':enable='between(t\\,{t0:.3f}\\,{t0 + dur:.3f})',")
+    video = (f"[0:v]subtitles={subs.name},{tag}{cta_f}"
              f'fade=t=out:st={max(0.0, total - fade_out):.2f}:d={fade_out},format=yuv420p[vout]')
     run(['-f', 'concat', '-safe', '0', '-i', lst.name, '-i', mixed.name, '-filter_complex',
          video + (f';[1:a]afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2[aout]' if not music_until else ';[1:a]anull[aout]'),

@@ -26,8 +26,10 @@ ACTIONS = ('approve', 'revise', 'reject', 'full')
 
 # gate id -> (artifact kind it is bound to, state the job must be in, state on approve)
 GATES = {1: ('script', 'SCRIPT_APPROVAL_PENDING', 'APPROVED_FOR_PRODUCTION'),
-         11: ('estimate', 'COST_APPROVAL_PENDING', 'GENERATING_ASSETS')}      # production Gate 1 (cost)
+         11: ('estimate', 'COST_APPROVAL_PENDING', 'GENERATING_ASSETS'),     # production Gate 1 (cost)
+         12: ('extra_estimate', None, None)}                                 # small add-on spend; no state change
 COST_GATE = 11
+EXTRA_GATE = 12
 
 
 def open_gate(conn, job_id: int, gate: int, artifact: dict) -> dict:
@@ -173,6 +175,13 @@ def handle_callback(conn, data: str, *, user_id, chat_id, callback_id: str, feed
     if cur is None or cur['id'] != ap['artifact_id'] or cur['sha256'] != ap['content_hash']:
         conn.execute("UPDATE approval SET status='stale' WHERE id=?", (ap['id'],))
         return {'ok': False, 'result': 'stale'}
+    if expect_state is None:                                   # add-on gate: record the decision only
+        status = {'approve': 'approved', 'reject': 'rejected'}.get(action)
+        if not status:
+            return {'ok': False, 'result': 'malformed'}
+        n = conn.execute("UPDATE approval SET status=?, decided_by=?, callback_id=?, decided_at=? WHERE id=? AND status='pending'",
+                         (status, str(user_id), callback_id, now(), ap['id'])).rowcount
+        return {'ok': True, 'result': status if n else 'duplicate', 'job_id': ap['job_id']}
     dst = {'approve': approve_state, 'revise': 'REVISION_REQUESTED', 'reject': 'REJECTED'}[action]
     status = {'approve': 'approved', 'revise': 'revision', 'reject': 'rejected'}[action]
     claimed = conn.execute("UPDATE approval SET status=?, decided_by=?, callback_id=?, feedback=?, decided_at=? "

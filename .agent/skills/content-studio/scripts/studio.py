@@ -410,6 +410,29 @@ def _record_ep001_usage(conn, library):
             library.record_usage(conn, r['id'], episode='EP001', beat=b, job_id=6, kind='generated' if b != 9 else 'reused')
 
 
+def cmd_revise(a) -> int:
+    """EP001 revision 2: new closing narration, no blanket AI overlay, CTA, thumbnail concepts gate, Telegram delivery."""
+    import production_revision as R
+    conn = schema.open_db()
+    try:
+        res = R.run(conn, wait_minutes=a.wait)
+    except R.P.StopRun as e:
+        print(f'STOPPED: {e}')
+        return 2
+    import production_full as F
+    F.write_manifest(conn, R.JOB, R.P.episode_dir('EP001'), res['results'])
+    for lang, r in res['results'].items():
+        q = r['qa']
+        print(f'  {lang.upper()} {"PASS" if q["passed"] else "CHECK"} {q["duration_s"]}s {q["integrated_lufs"]} LUFS opening '
+              f'{q["opening"]["worst_margin_db"]} dB cta {q["checks"].get("cta_shown")} | {r["final"]}')
+    if not a.no_send:
+        R.deliver(conn, res)
+        print('Sent to Telegram.')
+    for r in R.revision_costs(conn, res['since']):
+        print(f'  revision cost {r["provider"]:<11} {r["stage"]:<12} x{r["n"]:<3} Rp{r["idr"]:,.1f}')
+    return 0
+
+
 VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
@@ -457,6 +480,9 @@ def main(argv=None) -> int:
     lb.add_argument('query', nargs='?', default='')
     lb.add_argument('--episode', default='EP001')
     lb.add_argument('--beat', default=None)
+    rv = sub.add_parser('revise')
+    rv.add_argument('--wait', type=float, default=30.0)
+    rv.add_argument('--no-send', action='store_true')
     pr = sub.add_parser('produce')
     pr.add_argument('--episode', default='EP001')
     pr.add_argument('--wait', type=float, default=20.0)
@@ -475,7 +501,8 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
             'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot,
-            'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library}[a.cmd](a)
+            'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library,
+            'revise': cmd_revise}[a.cmd](a)
 
 
 if __name__ == '__main__':

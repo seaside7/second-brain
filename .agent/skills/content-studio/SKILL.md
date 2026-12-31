@@ -37,6 +37,10 @@ Tests: `tests/test_content_studio.py` (no network). Credentials: copy `token.env
 
 ## Rules
 
+**Permanent editorial and production rules: read `EDITORIAL_RULES.md` before any episode work** (thumbnails, storytelling,
+AI disclosure, audio clarity, image reuse >= 80%, revision-only regeneration, approval before publishing).
+
+
 - Never publish, generate paid media or deploy unless the owner explicitly enables that phase.
 - Never put credentials in code, logs, DB text, Telegram or chat.
 - Never depict prophets; label illustrative reconstructions; paraphrase Bible passages.
