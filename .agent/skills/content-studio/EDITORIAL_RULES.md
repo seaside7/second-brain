@@ -32,6 +32,13 @@ The pipeline loads this file; QA checks marked [QA] are enforced in code (`rende
 ## Publishing
 17. Always obtain the owner's final approval before publishing. Publishing stays disabled until explicitly enabled. [QA: Gate 2 approval required]
 
+## YouTube uploads
+18. Upload only after the owner approves the final package; uploads are private, not made for kids, synthetic-content
+    disclosure on, never scheduled. Verify channel id before every write; never upload to a channel other than the
+    episode language's channel (EN -> Ancient Unveiled, ID -> Tabir Peradaban).
+19. Set the custom thumbnail only after processing; if YouTube refuses (eligibility), report it, never work around it.
+20. Public publishing requires a separate explicit owner approval.
+
 ## Standing QA checklist (every final video)
 - 1080x1920, H.264/AAC, <= 180 s, -14 LUFS (+/- 2), true peak <= -0.5 dBFS
 - Opening intelligibility (rule 13)
