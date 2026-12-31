@@ -33,7 +33,11 @@ MANUAL_METRICS = {
     'qualified_views': 'Qualified views (Earn tab, 12 months)',
     'watch_hours_12m': 'Watch hours (Earn tab, 12 months)',
     'subscribers': 'Subscribers (YouTube Studio)',
+    'shorts_qualified_views_90d': 'Qualified Shorts views, 90 days (Earn tab)',
+    'ypp_status': 'YPP application status (0 not applied, 1 applied, 2 approved, 3 monetized, 4 rejected)',
 }
+YPP_STATUS_CODES = {0, 1, 2, 3, 4}
+UPLOAD_WINDOW_DAYS = 30            # per-video rows kept for cadence/type; counts over 90 days are stored as aggregates
 LIVE_STATES = ('uploaded', 'verified')
 
 
@@ -87,7 +91,9 @@ def purge_channel(conn, channel_key: str, reason: str) -> dict:
     run = _start(conn, 'purge', channel_key)
     n_stats = conn.execute('DELETE FROM yt_stats WHERE channel_key=?', (channel_key,)).rowcount
     n_rep = conn.execute('DELETE FROM yt_report WHERE channel_key=?', (channel_key,)).rowcount
-    detail = {'reason': reason, 'stats_rows': n_stats, 'report_rows': n_rep}
+    n_snap = conn.execute('DELETE FROM yt_snapshot WHERE channel_key=?', (channel_key,)).rowcount
+    n_up = conn.execute('DELETE FROM yt_upload WHERE channel_key=?', (channel_key,)).rowcount
+    detail = {'reason': reason, 'stats_rows': n_stats, 'report_rows': n_rep, 'snapshot_rows': n_snap, 'upload_rows': n_up}
     _finish(conn, run, 'ok', detail)
     return detail
 
@@ -98,7 +104,9 @@ def prune(conn, *, days: int | None = None, now_utc: datetime | None = None) -> 
     run = _start(conn, 'prune', None)
     n_stats = conn.execute('DELETE FROM yt_stats WHERE taken_at < ?', (cutoff,)).rowcount
     n_rep = conn.execute('DELETE FROM yt_report WHERE fetched_at < ?', (cutoff,)).rowcount
-    detail = {'retention_days': days, 'stats_rows': n_stats, 'report_rows': n_rep}
+    n_snap = conn.execute('DELETE FROM yt_snapshot WHERE taken_at < ?', (cutoff,)).rowcount
+    n_up = conn.execute('DELETE FROM yt_upload WHERE fetched_at < ?', (cutoff,)).rowcount
+    detail = {'retention_days': days, 'stats_rows': n_stats, 'report_rows': n_rep, 'snapshot_rows': n_snap, 'upload_rows': n_up}
     _finish(conn, run, 'ok', detail)
     return detail
 
@@ -111,6 +119,10 @@ def sync_stats(conn, *, svc_factory=None) -> dict:
         try:
             svc = Y.service(key, client_factory=svc_factory)
             Y.assert_channel(conn, svc, key)
+            try:
+                channel_overview(conn, key, svc)                      # subscribers, uploads (90-day count, 30-day rows)
+            except Exception as e:  # noqa: BLE001 - overview is additive; the video statistics still sync
+                _finish(conn, _start(conn, 'overview', key), 'failed', {'error': config.redact(f'{type(e).__name__}: {e}')[:300]})
             items = []
             for i in range(0, len(ids), 50):
                 resp = svc.videos().list(part='statistics,status,snippet', id=','.join(ids[i:i + 50])).execute()
@@ -236,6 +248,10 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                 ]
                 for report, kw in jobs:
                     problems += _run_job(conn, an, key, vid, report, kw)
+            try:
+                rolling_metrics(conn, key, an, today=today, first_publish=min(known) if known else None)
+            except HttpError_types() as e:
+                delayed.append({'channel': key, 'rolling': config.redact(str(e))[:160]})
             if known and min(known) > end:
                 delayed.append({'channel': key, 'reason': 'no Analytics window yet (channel published within the lag)'})
                 known = []
@@ -262,6 +278,11 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
             _finish(conn, run, 'failed', {'error': config.redact(f'{type(e).__name__}: {e}')[:300]})
             results[key] = 'failed'
     return results
+
+
+def HttpError_types():
+    from googleapiclient.errors import HttpError
+    return HttpError
 
 
 def _run_job(conn, an, key, vid, report, kw) -> list:
@@ -303,6 +324,8 @@ def manual_set(conn, channel_key: str, metric: str, value: float, as_of: str, no
     _date(as_of)  # validates the calendar date
     if value < 0:
         raise ValueError('value must be zero or more')
+    if metric == 'ypp_status' and int(value) not in YPP_STATUS_CODES:
+        raise ValueError('ypp_status must be 0, 1, 2, 3 or 4')
     conn.execute('INSERT INTO yt_manual(channel_key, metric, value, as_of, note, entered_at) VALUES (?,?,?,?,?,?)',
                  (channel_key, metric, float(value), as_of, note, _ts()))
 
@@ -312,3 +335,93 @@ def status(conn) -> dict:
                                           'ORDER BY id DESC LIMIT 12')]
     counts = {t: conn.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in ('yt_stats', 'yt_report', 'yt_manual')}
     return {'runs': runs, 'rows': counts}
+
+
+# ── channel overview and monetization inputs (phase F1, monetization tracker) ───────────────
+def _snap(conn, channel_key: str, metric: str, value) -> None:
+    if value is None:
+        return
+    conn.execute('INSERT INTO yt_snapshot(channel_key, taken_at, metric, value) VALUES (?,?,?,?)',
+                 (channel_key, _ts(), metric, float(value)))
+
+
+def _iso_duration_s(text: str | None) -> int | None:
+    m = re.fullmatch(r'PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?', text or '')
+    if not m:
+        return None
+    h, mi, se = (int(x) if x else 0 for x in m.groups())
+    return h * 3600 + mi * 60 + se
+
+
+def channel_overview(conn, key: str, yt) -> dict:
+    """Subscriber count (Data API, channels.list) and our recent uploads (uploads playlist + durations).
+    Stores daily-style snapshots for the monetization forecast. Official counts only; nothing estimated here."""
+    now_utc = datetime.now(timezone.utc)
+    ch = yt.channels().list(part='statistics,contentDetails', mine=True).execute().get('items', [])
+    if not ch:
+        raise YouTubeErrorNoChannel(f'no channel returned for {key}')
+    stats = ch[0].get('statistics', {})
+    _snap(conn, key, 'subscribers', _int(stats.get('subscriberCount')))
+    _snap(conn, key, 'channel_views_total', _int(stats.get('viewCount')))
+    uploads_pl = ch[0].get('contentDetails', {}).get('relatedPlaylists', {}).get('uploads')
+    cutoff90 = now_utc - timedelta(days=90)
+    cutoff30 = now_utc - timedelta(days=UPLOAD_WINDOW_DAYS)
+    count90, recent = 0, []
+    token = None
+    for _ in range(4):                                                  # up to 200 most recent uploads
+        resp = yt.playlistItems().list(part='contentDetails', playlistId=uploads_pl, maxResults=50,
+                                       pageToken=token).execute() if uploads_pl else {'items': []}
+        for it in resp.get('items', []):
+            published = it.get('contentDetails', {}).get('videoPublishedAt')
+            if not published:
+                continue
+            when = datetime.fromisoformat(published.replace('Z', '+00:00'))
+            if when >= cutoff90:
+                count90 += 1
+            if when >= cutoff30:
+                recent.append((it['contentDetails']['videoId'], when))
+        token = resp.get('nextPageToken')
+        if not token:
+            break
+    _snap(conn, key, 'uploads_90d', count90)
+    ids = [vid for vid, _ in recent]
+    details = {}
+    for i in range(0, len(ids), 50):
+        for v in yt.videos().list(part='contentDetails,statistics,status', id=','.join(ids[i:i + 50])).execute().get('items', []):
+            details[v['id']] = v
+    conn.execute('DELETE FROM yt_upload WHERE channel_key=?', (key,))
+    for vid, when in recent:
+        v = details.get(vid, {})
+        conn.execute('INSERT INTO yt_upload(channel_key, video_id, published_at, duration_s, views, privacy, fetched_at) '
+                     'VALUES (?,?,?,?,?,?,?)',
+                     (key, vid, when.replace(microsecond=0).isoformat(), _iso_duration_s(v.get('contentDetails', {}).get('duration')),
+                      _int(v.get('statistics', {}).get('viewCount')), v.get('status', {}).get('privacyStatus'), _ts()))
+    return {'subscribers': _int(stats.get('subscriberCount')), 'uploads_90d': count90, 'uploads_30d_rows': len(recent)}
+
+
+class YouTubeErrorNoChannel(Exception):
+    pass
+
+
+def rolling_metrics(conn, key: str, an, *, today=None, first_publish=None) -> dict:
+    """Rolling 90-day Shorts-feed views and 365-day watch hours from the Analytics API (estimates for monetization,
+    not the official qualified numbers). Stored as snapshots for growth and forecasts."""
+    today = today or wib_today().date()
+    end = today - timedelta(days=DATA_LAG_DAYS)
+    if first_publish is None or end < first_publish:
+        return {'delayed': 'no published upload inside the Analytics window yet'}   # never store a false zero
+    out = {}
+    r = _query(an, start=(end - timedelta(days=89)).isoformat(), end=end.isoformat(), metrics=['views', 'estimatedMinutesWatched'],
+               dims='insightPlaybackLocationType')
+    rows = _rows(r, ['insightPlaybackLocationType'])
+    shorts = sum(v or 0 for d, m, v in rows if m == 'views' and d == 'SHORTS_FEED')
+    total = sum(v or 0 for d, m, v in rows if m == 'views')
+    out['shorts_views_90d'] = shorts
+    out['views_90d'] = total
+    w = _query(an, start=(end - timedelta(days=YPP_WINDOW_DAYS - 1)).isoformat(), end=end.isoformat(),
+               metrics=['estimatedMinutesWatched'])
+    minutes = sum(v or 0 for _, m, v in _rows(w, []) if m == 'estimatedMinutesWatched')
+    out['watch_hours_365d'] = round(minutes / 60.0, 2)
+    for m, v in out.items():
+        _snap(conn, key, m, v)
+    return out

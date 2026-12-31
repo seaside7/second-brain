@@ -17,7 +17,7 @@ import json
 import os
 import sqlite3
 import traceback
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -328,6 +328,47 @@ def analytics(conn, channel: str | None, episode: str | None) -> dict:
     }
 
 
+def monetization(conn, today=None) -> dict:
+    """Monetization progress per channel (phase F1). Official owner-entered values win over API estimates; every
+    figure carries its source. Config: config/youtube_monetization.json (effective-dated)."""
+    import monetization as M
+    from datetime import date as _date
+    cfg = M.load_config()
+    today = today or datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=7))).date()
+    fresh = _freshness(conn)
+    report_finished = {r['channel_key']: r['finished_at'] for r in conn.execute(
+        "SELECT channel_key, MAX(finished_at) AS finished_at FROM yt_sync_run WHERE kind='reports' AND status IN ('ok','partial') "
+        "GROUP BY channel_key")}
+    channels = []
+    for ch in conn.execute('SELECT key, display_name, language FROM channel ORDER BY key'):
+        key = ch['key']
+        manual = {}
+        for r in conn.execute('SELECT metric, value, as_of FROM yt_manual WHERE channel_key=? ORDER BY id DESC', (key,)):
+            manual.setdefault(r['metric'], {'value': r['value'], 'as_of': r['as_of']})
+        api, history = {}, {}
+        for r in conn.execute('SELECT metric, value, taken_at FROM yt_snapshot WHERE channel_key=? AND id IN '
+                              '(SELECT MAX(id) FROM yt_snapshot WHERE channel_key=? GROUP BY metric)', (key, key)):
+            api[r['metric']] = {'value': r['value'], 'taken_at': r['taken_at']}
+        per_day = {}
+        for r in conn.execute('SELECT metric, value, substr(taken_at,1,10) AS day FROM yt_snapshot WHERE channel_key=? '
+                              'AND taken_at >= ? ORDER BY taken_at', (key, (today - timedelta(days=30)).isoformat())):
+            per_day.setdefault(r['metric'], {})[r['day']] = r['value']           # last value of each day
+        for metric, days in per_day.items():
+            history[metric] = [(_date.fromisoformat(d), v) for d, v in sorted(days.items())]
+        uploads = []
+        for r in conn.execute('SELECT published_at, duration_s, views FROM yt_upload WHERE channel_key=?', (key,)):
+            uploads.append({'published_at': _date.fromisoformat(r['published_at'][:10]) if r['published_at'] else None,
+                            'duration_s': r['duration_s'], 'views': r['views']})
+        evaluation = M.evaluate_channel(cfg, today, manual, api, history)
+        channels.append({'key': key, 'name': ch['display_name'], 'language': ch['language'], **evaluation,
+                         'strategy': M.strategy(uploads, cfg, today),
+                         'last_sync': {'statistics': fresh['stats_taken_at'], 'reports': report_finished.get(key)}})
+    return {'as_of_day': today.isoformat(), 'config': {'last_checked': cfg.get('last_checked'),
+                                                       'strategy_targets': cfg.get('strategy_targets'),
+                                                       'note': cfg.get('_about')},
+            'channels': channels}
+
+
 def route_get(handler) -> None:
     if getattr(handler, 'ws', None) == 'samudera':
         _err(handler, 403, 'Not available in samudera mode')
@@ -343,6 +384,8 @@ def route_get(handler) -> None:
             return
         if path == '/api/content-tracker/summary':
             _ok(handler, summary(conn))
+        elif path == '/api/content-tracker/monetization':
+            _ok(handler, monetization(conn))
         elif path == '/api/content-tracker/analytics':
             _ok(handler, analytics(conn, (qs.get('channel') or 'all').strip(), (qs.get('episode') or 'all').strip()))
         elif path == '/api/content-tracker/episode':

@@ -154,3 +154,7 @@ Permanent rules in `docs/content-studio/RENDER_STANDARDS.md` and EDITORIAL_RULES
 ## 9. Parked (kept for later)
 
 Automated discovery, web research, scriptwriting, independent script QA and fact-checking (v1). Code: `research.py`, `reviewer.py`, `writer.py`, `sources.py`, router web-search modules; tests stay green. Episode 001 research jobs #1-#4 cancelled on 2026-12-30 (spend Rp 32,455 incl. earlier test runs, plus about Rp 1,000 of probes). Re-enable with `RESEARCH_PIPELINE_ENABLED=true` only after owner approval.
+
+## Monetization progress (2026-12-31)
+
+Thresholds live in `config/youtube_monetization.json` (effective-dated; verify changes against YouTube's official pages and YouTube Studio > Earn). The dashboard shows eligibility as estimates only, and never reports a channel as monetized from API data. Qualified views and qualified watch hours are not in the API: enter the Earn-tab values with `studio.py analytics manual-set`.

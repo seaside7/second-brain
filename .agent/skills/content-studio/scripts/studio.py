@@ -543,7 +543,7 @@ def main(argv=None) -> int:
     an = sub.add_parser('analytics')
     an.add_argument('action', choices=['stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge', 'status'])
     an.add_argument('--channel', choices=['yt_en', 'yt_id'])
-    an.add_argument('--metric', choices=['qualified_views', 'watch_hours_12m', 'subscribers'])
+    an.add_argument('--metric', choices=['qualified_views', 'watch_hours_12m', 'subscribers', 'shorts_qualified_views_90d', 'ypp_status'])
     an.add_argument('--value', type=float)
     an.add_argument('--as-of', dest='as_of', help='YYYY-MM-DD shown in YouTube Studio')
     an.add_argument('--note')

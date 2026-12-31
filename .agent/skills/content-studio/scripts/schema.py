@@ -287,6 +287,24 @@ CREATE TABLE IF NOT EXISTS yt_manual (     -- owner-entered YouTube Studio / Ear
     note        TEXT,
     entered_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS yt_snapshot (    -- daily/6-hourly channel metrics over time (API aggregates; 30-day retention)
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_key TEXT NOT NULL,
+    taken_at    TEXT NOT NULL,
+    metric      TEXT NOT NULL,
+    value       REAL
+);
+CREATE INDEX IF NOT EXISTS idx_yt_snapshot ON yt_snapshot(channel_key, metric, taken_at);
+CREATE TABLE IF NOT EXISTS yt_upload (     -- our channel's recent uploads (30 days), for publishing cadence and type
+    channel_key  TEXT NOT NULL,
+    video_id     TEXT NOT NULL,
+    published_at TEXT,
+    duration_s   INTEGER,
+    views        INTEGER,
+    privacy      TEXT,
+    fetched_at   TEXT NOT NULL,
+    PRIMARY KEY (channel_key, video_id)
+);
 CREATE TABLE IF NOT EXISTS yt_sync_run (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     kind        TEXT NOT NULL,           -- stats / reports / prune / purge

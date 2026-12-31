@@ -1,0 +1,63 @@
+{
+  "_about": "YouTube monetization thresholds used by the Content Studio dashboard. Each rule applies from its effective_from date (UTC+7 calendar date) until the next rule. Edit here when YouTube changes its policy; never hard-code thresholds in code. verified=false means the figure has not been confirmed on an official YouTube page and must be checked in YouTube Studio > Earn before it is relied on.",
+  "last_checked": "2026-12-31",
+  "programs": {
+    "ypp_entry": {
+      "label": "YouTube Partner Program (ads), entry",
+      "logic": "subscribers AND (shorts_views_90d OR watch_hours_365d)",
+      "rules": [
+        {
+          "effective_from": "2000-01-01",
+          "verified": true,
+          "source": "https://support.google.com/youtube/answer/72851",
+          "subscribers": 1000,
+          "shorts_views_90d": 10000000,
+          "watch_hours_365d": 4000
+        },
+        {
+          "effective_from": "2027-02-01",
+          "verified": false,
+          "source": "Owner-provided requirement table, 2026-12-31. Official page confirms updated YPP terms from 1 Feb 2027 (accept by 31 Jan 2027) but the figures below come from a third-party guide and must be checked.",
+          "subscribers": 1000,
+          "shorts_views_90d": 20000000,
+          "watch_hours_365d": 8000
+        }
+      ]
+    },
+    "shorts_revenue_monthly": {
+      "label": "Monthly Shorts revenue eligibility (from 1 Feb 2027)",
+      "logic": "shorts_views_90d",
+      "rules": [
+        {
+          "effective_from": "2027-02-01",
+          "verified": false,
+          "source": "Owner-provided requirement table, 2026-12-31. Not found on an official YouTube page.",
+          "shorts_views_90d": 10000000
+        }
+      ]
+    },
+    "early_monetization": {
+      "label": "Early monetization: fan funding and Shopping (not ads)",
+      "logic": "subscribers AND uploads_90d AND (shorts_views_90d OR watch_hours_365d)",
+      "rules": [
+        {
+          "effective_from": "2000-01-01",
+          "verified": true,
+          "source": "https://support.google.com/youtube/answer/72857 (YouTube Partner Program eligibility, early tier as listed in search, to re-check on the official page)",
+          "subscribers": 500,
+          "uploads_90d": 3,
+          "shorts_views_90d": 3000000,
+          "watch_hours_365d": 3000
+        }
+      ]
+    }
+  },
+  "strategy_targets": {
+    "shorts_per_week": {"min": 3, "max": 5, "duration_s": [120, 180]},
+    "long_form_per_week": {"min": 1, "max": 1, "duration_s": [480, 720]}
+  },
+  "forecast": {
+    "min_history_days": 14,
+    "note": "An estimated achievement date is shown only when at least min_history_days of snapshots exist and the growth rate is positive."
+  }
+}

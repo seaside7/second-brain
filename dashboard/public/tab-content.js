@@ -20,7 +20,7 @@ window.Tabs.content = (() => {
   const dur = s => { const t = Math.round(Number(s) || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   const hours = min => ((Number(min) || 0) / 60).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' h';
   const state = { data: null, open: null, detail: {}, err: null, view: 'costs',
-                  an: null, anErr: null, anFilter: { channel: 'all', episode: 'all' } };
+                  an: null, anErr: null, anFilter: { channel: 'all', episode: 'all' }, mon: null, monErr: null };
 
   const CSS = `
   .ct-wrap{display:flex;flex-direction:column;gap:16px;max-width:1100px}
@@ -71,7 +71,14 @@ window.Tabs.content = (() => {
   .ct-ypp .ct-prog{height:8px;border-radius:4px;background:var(--bg-card-hover,#f2f4f7);overflow:hidden;margin:4px 0 2px}
   .ct-ypp .ct-prog>span{display:block;height:100%;background:var(--accent,#3b82f6)}
   .ct-link{color:var(--accent,#3b82f6);text-decoration:none}
-  @media (max-width:600px){.ct-filters select{min-width:0;width:100%}.ct-kpi .v{font-size:16px}}`;
+  .ct-mon{display:flex;flex-direction:column;gap:12px;padding:12px 0;border-top:1px solid var(--border,#eaecf0)}
+  .ct-req{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:6px 14px;align-items:center;font-size:13px}
+  .ct-req .lbl{font-weight:600}
+  .ct-req .sub{font-size:11.5px;color:var(--text-muted,#667085)}
+  .ct-tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:var(--bg-card-hover,#f2f4f7);margin-left:6px;white-space:nowrap}
+  .ct-tag.est{background:#fff4e5;color:#8a4b00}
+  .ct-tag.off{background:#e8f5ec;color:#185a2c}
+  @media (max-width:600px){.ct-filters select{min-width:0;width:100%}.ct-kpi .v{font-size:16px}.ct-req{grid-template-columns:1fr}}`;
 
   function barClass(p) { return p >= 100 ? 'crit' : p >= 80 ? 'warn' : ''; }
 
@@ -303,6 +310,7 @@ window.Tabs.content = (() => {
         ${esc(att.statistics || '')} ${esc(att.reports || '')}</div>
       ${empty ? '<div class="ct-empty">No live videos for this filter. Analytics appear after a video is published and the first sync runs.</div>' :
         (a.videos || []).map(videoCard).join('')}
+      ${monetizationHTML()}
       ${(a.channels_detail || []).map(channelCard).join('')}
       ${costRows.length ? `<div class="ct-card"><h3>Production cost per episode</h3>
         <div class="ct-src">${esc(att.costs || '')} Not YouTube performance data.</div>
@@ -312,6 +320,65 @@ window.Tabs.content = (() => {
         </table></div></div>` : ''}
       <div class="ct-note">YouTube API data is kept ${esc(String(a.retention_days || 30))} days and purged if a channel revokes access. Figures are as reported by YouTube; nothing here is an estimate of revenue.</div>
     </div>`;
+  }
+
+  /* ── Monetization progress (phase F1): API values are estimates; owner-entered Earn values are official ── */
+  function fmtN(v) { return v == null ? '-' : num(v); }
+  function reqRow(r) {
+    const bar = r.progress_pct == null ? '' :
+      `<div class="ct-prog" role="img" aria-label="${r.progress_pct}% of target"><span style="width:${r.progress_pct}%"></span></div>`;
+    const tag = r.source.startsWith('official') ? '<span class="ct-tag off">official</span>' :
+                r.source.startsWith('estimate') ? '<span class="ct-tag est">estimate</span>' : '<span class="ct-tag">missing</span>';
+    let fc;
+    if (r.estimated_date) fc = `Estimated date ${esc(r.estimated_date)} (${num(r.daily_rate)} per day, ${r.history_days} days of history)`;
+    else fc = `No estimated date: ${esc(r.reason || '')}`;
+    return `<div class="ct-req">
+      <div><div class="lbl">${esc(r.label)}${tag}</div><div class="sub">Target ${num(r.target)} | Remaining gap ${r.gap == null ? '-' : num(Math.round(r.gap))}
+        | Source as of ${esc(String(r.as_of || '-').slice(0, 16).replace('T', ' '))}</div></div>
+      <div><div>${fmtN(r.current == null ? null : Math.round(r.current))} of ${num(r.target)} (${r.progress_pct == null ? '-' : r.progress_pct + '%'})</div>${bar}
+        <div class="sub">${fc}. Last sync ${esc(String(r.last_sync || '-').slice(0, 16).replace('T', ' '))}</div></div>
+    </div>`;
+  }
+  function programBlock(title, note, p) {
+    if (!p) return `<div class="ct-note">${esc(title)}: no rule in force today.</div>`;
+    return `<div><h4>${esc(title)} ${p.verified ? '' : '<span class="ct-tag est">threshold to confirm</span>'}</h4>
+      <div class="ct-note">${esc(note)} Rule effective ${esc(p.effective_from)}.</div>
+      <div class="ct-note"><strong>${esc(p.assessment.text)}</strong></div>
+      ${p.requirements.map(reqRow).join('')}</div>`;
+  }
+  function strategyBlock(st) {
+    if (!st) return '';
+    const row = (k, label) => {
+      const t = st.types[k];
+      return `<div class="ct-row"><span class="lbl">${esc(label)}: ${num(t.uploads)} in ${st.weeks} weeks (${t.per_week}/week)</span>
+        <span>target ${t.target_min}${t.target_max && t.target_max !== t.target_min ? '-' + t.target_max : ''}/week ${t.on_target ? '<span class="ct-tag off">on target</span>' : '<span class="ct-tag est">off target</span>'}</span></div>
+        <div class="ct-note">Median public views: ${t.median_views == null ? 'not enough data' : num(t.median_views)} (${num(t.views_samples)} videos)</div>`;
+    };
+    return `<div><h4>Publishing vs strategy</h4>${row('shorts', 'Shorts')}${row('long_form', 'Long-form')}
+      <div class="ct-note">${esc(st.note)}${st.unclassified ? ' Unclassified uploads: ' + num(st.unclassified) + '.' : ''}</div></div>`;
+  }
+  function monChannel(c) {
+    const yp = c.programs.ypp_entry, sh = c.programs.shorts_revenue_monthly, early = c.programs.early_monetization;
+    const st = c.ypp_status;
+    const last = c.last_sync || {};
+    return `<div class="ct-card">
+      <h3>${esc(c.name)} (${esc(String(c.language || '').toUpperCase())}) &middot; monetization progress</h3>
+      <div class="ct-src">YouTube Partner Program application status (owner-entered from YouTube Studio): <strong>${esc(st.text)}</strong>${st.as_of ? ' as of ' + esc(st.as_of) : ''}.
+        Last sync: statistics ${esc(String(last.statistics || '-').slice(0, 16).replace('T', ' '))} UTC, reports ${esc(String(last.reports || '-').slice(0, 16).replace('T', ' '))} UTC.</div>
+      <div class="ct-mon">${programBlock('YPP entry (ad revenue)', 'Subscribers AND (Shorts views in 90 days OR long-form watch hours in 365 days). Estimates until YouTube Studio > Earn shows the official values.', yp)}</div>
+      <div class="ct-mon">${programBlock('Monthly Shorts revenue (from 1 February 2027)', 'Separate from YPP entry. Owner-provided requirement, not confirmed on an official page.', sh)}</div>
+      <div class="ct-mon">${programBlock('Early monetization (fan funding and Shopping, not ad revenue)', 'Subscribers, 3 uploads in 90 days, and Shorts views or long-form watch hours.', early)}</div>
+      <div class="ct-mon">${strategyBlock(c.strategy)}</div>
+    </div>`;
+  }
+  function monetizationHTML() {
+    if (state.monErr) return `<div class="ct-empty">Could not load monetization progress: ${esc(state.monErr)}</div>`;
+    const m = state.mon;
+    if (!m) return '<div class="ct-empty">Loading monetization progress…</div>';
+    return `<div class="ct-card"><h3>Monetization progress</h3>
+      <div class="ct-src">Thresholds checked ${esc(m.config.last_checked || '-')}. ${esc(m.config.note || '')}
+        Official values come only from YouTube Studio entered by the owner. API values are estimates: YouTube does not expose qualified views or qualified watch hours through the API. Nothing here says a channel is eligible or monetized; those are statuses the owner confirms in YouTube Studio.</div>
+    </div>${(m.channels || []).map(monChannel).join('')}`;
   }
 
   /* ── shared shell ───────────────────────────────────────────────────── */
@@ -354,6 +421,12 @@ window.Tabs.content = (() => {
       state.an = await U.fetchJSON(`/api/content-tracker/analytics?channel=${encodeURIComponent(f.channel)}&episode=${encodeURIComponent(f.episode)}`);
     } catch (e) { state.anErr = e.message || String(e); }
     render(root);
+    if (!state.mon) {
+      try {
+        state.mon = await U.fetchJSON('/api/content-tracker/monetization');
+      } catch (e) { state.monErr = e.message || String(e); }
+      render(root);
+    }
   }
 
   async function load() {
