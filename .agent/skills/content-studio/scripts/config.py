@@ -65,6 +65,7 @@ DEFAULTS = {
     'GOOGLE_TTS_PREVIEW_VOICE_EN': 'en-US-Chirp3-HD-Orus',
     'GOOGLE_TTS_PREVIEW_VOICE_ID': 'id-ID-Chirp3-HD-Charon',
     'ELEVENLABS_MODEL': 'eleven_multilingual_v2',
+    'TTS_PROVIDER': 'elevenlabs',          # owner decision 2026-12-31: ElevenLabs Sawyer (EN) + Ahmad (ID)
     # Prices (USD). Higgsfield from docs.higgsfield.ai (2026-12-30); TTS prices are
     # conservative until checked against the bills.
     'GOOGLE_TTS_USD_PER_1M_CHARS': '30',            # Chirp 3 HD list price

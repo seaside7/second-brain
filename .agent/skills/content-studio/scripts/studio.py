@@ -332,6 +332,26 @@ def cmd_pilot(a) -> int:
     return 0
 
 
+def cmd_rerender(a) -> int:
+    """Re-render previews from existing assets only (free) and send them to Telegram."""
+    import production
+    conn = schema.open_db()
+    job = a.job or conn.execute("SELECT MAX(id) FROM job WHERE format='pilot'").fetchone()[0]
+    keys = [k.strip() for k in a.voices.split(',') if k.strip()]
+    try:
+        res = production.rerender(conn, job, keys)
+    except production.StopRun as e:
+        print(f'STOPPED: {e}')
+        return 2
+    for k, q in res['qa'].items():
+        print(f'  {k:<10} {"PASS" if q["passed"] else "CHECK " + str([c for c, v in q["checks"].items() if not v])} '
+              f'{q["duration_s"]}s {q["integrated_lufs"]} LUFS peak {q["true_peak_dbfs"]} | opening {q["opening"]}')
+    if not a.no_send:
+        production.deliver(conn, res, note=a.note)
+        print('Sent to Telegram.')
+    return 0 if all(q['passed'] for q in res['qa'].values()) else 1
+
+
 VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
@@ -374,6 +394,11 @@ def main(argv=None) -> int:
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
+    rr = sub.add_parser('rerender')
+    rr.add_argument('--job', type=int)
+    rr.add_argument('--voices', default='en_eleven,id_eleven')
+    rr.add_argument('--note', default=None)
+    rr.add_argument('--no-send', action='store_true')
     pp = sub.add_parser('pilot')
     pp.add_argument('--episode', default='EP001')
     pp.add_argument('--wait', type=float, default=None, help='minutes to wait for the Telegram Gate 1 tap')
@@ -382,7 +407,8 @@ def main(argv=None) -> int:
     b.add_argument('--once', action='store_true')
     a = p.parse_args(argv)
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
-            'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot}[a.cmd](a)
+            'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot,
+            'rerender': cmd_rerender}[a.cmd](a)
 
 
 if __name__ == '__main__':

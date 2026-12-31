@@ -192,6 +192,44 @@ class TestApprovalAndIntegrity(Base):
 
 
 @unittest.skipUnless(HAVE_FFMPEG, 'ffmpeg not available')
+class TestOpeningAudio(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.w = Path(self._tmp.name)
+
+    def tearDown(self):
+        try:
+            self._tmp.cleanup()
+        except OSError:
+            pass
+
+    def tone(self, name, args):
+        render.run(['-f', 'lavfi', '-i', args, '-t', '4', '-ar', '48000', '-ac', '2', name], self.w)
+        return self.w / name
+
+    def test_loud_opening_background_fails_quiet_bed_passes(self):
+        voice = self.tone('v.wav', 'sine=f=220')
+        loud = self.tone('loud.wav', 'anoisesrc=c=pink:a=0.9')
+        quiet = self.tone('quiet.wav', 'anoisesrc=c=pink:a=0.01')
+        self.assertFalse(render.opening_intelligibility(voice, loud)['passed'])
+        self.assertTrue(render.opening_intelligibility(voice, quiet)['passed'])
+
+    def test_background_is_ducked_under_voice(self):
+        narr = self.tone('n.wav', 'sine=f=300')
+        silent = self.tone('s.wav', 'anullsrc=r=48000:cl=stereo')
+        render.voice_stem(narr, self.w / 'voice.wav')
+        render.run(['-i', 's.wav', '-af', 'adelay=250|250,apad=pad_dur=0.1', 'silent_voice.wav'], self.w)
+        music = self.tone('m.wav', 'anoisesrc=c=pink:a=0.05')          # realistic bed level (about -30 dB)
+        render.background_stem(self.w / 'voice.wav', music, [], self.w / 'bg.wav')
+        render.background_stem(self.w / 'silent_voice.wav', music, [], self.w / 'bg_free.wav')
+        ducked = sum(render.window_levels(self.w / 'bg.wav', 3)) / 6
+        free = sum(render.window_levels(self.w / 'bg_free.wav', 3)) / 6
+        self.assertGreaterEqual(free - ducked, 8)                         # music dips while the voice speaks
+        r = render.opening_intelligibility(self.w / 'voice.wav', self.w / 'bg.wav')
+        self.assertTrue(r['passed'], r)
+
+
+@unittest.skipUnless(HAVE_FFMPEG, 'ffmpeg not available')
 class TestPilotEndToEnd(Base):
     def test_four_previews_shared_assets_and_no_duplicate_spend(self):
         self.approve_on_poll()
@@ -204,6 +242,13 @@ class TestPilotEndToEnd(Base):
         for k, q in res['qa'].items():
             self.assertTrue(q['checks']['resolution_1080x1920'], (k, q))
             self.assertTrue(q['checks']['has_audio'], (k, q))
+            self.assertIn('opening_intelligibility', q['checks'])
+        # free re-render from existing assets: no provider calls, no new spend
+        calls_before, spent_before = dict(self.client.calls), budget.committed(self.conn, job_id=res['job_id'])
+        rr = production.rerender(self.conn, res['job_id'], ['en_eleven'], out=lambda *a: None)
+        self.assertEqual(self.client.calls, calls_before)
+        self.assertEqual(budget.committed(self.conn, job_id=res['job_id']), spent_before)
+        self.assertIn('opening', rr['qa']['en_eleven'])
         spent = budget.committed(self.conn, job_id=res['job_id'])
         self.assertLessEqual(spent, 30000)
         # resume / rerun: nothing is paid twice

@@ -161,34 +161,106 @@ def _font() -> str:
 
 
 # ── assembly ─────────────────────────────────────────────────────────────
-def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Path, float, float]],
-             subs: Path, out: Path, *, label: str = 'AI-generated illustration') -> None:
-    """clips: ordered video beats; sfx: (file, start_seconds, gain)."""
-    cwd = out.parent
-    lst = cwd / f'{out.stem}_clips.txt'
-    lst.write_text(''.join(f"file '{c.name}'\n" for c in clips), encoding='utf-8')
-    total = duration(narration)
-    inputs = ['-f', 'concat', '-safe', '0', '-i', lst.name, '-i', narration.name, '-i', music.name]
+VOICE_LUFS = -18.0          # narration stem level before the final master
+BG_BASE_GAIN = 0.60         # music bed level when nobody speaks (about -19 dB under the voice)
+LEAD_IN = 0.25              # seconds before the first word (video fade-in finishes first)
+
+
+def measure_lufs(path: Path) -> float | None:
+    out = run(['-i', path.name if path.parent else str(path), '-af', 'ebur128', '-f', 'null', '-'], path.parent)
+    m = re.findall(r'I:\s+(-?[\d.]+) LUFS', out)
+    return float(m[-1]) if m else None
+
+
+def voice_stem(narration: Path, out: Path, *, lead_in: float = LEAD_IN) -> None:
+    """Narration normalised to VOICE_LUFS (fixed gain, no dynamics), delayed by lead_in."""
+    lufs = measure_lufs(narration)
+    gain = (VOICE_LUFS - lufs) if lufs is not None else 0.0
+    ms = int(lead_in * 1000)
+    run(['-i', narration.name, '-af', f'aresample=48000,aformat=channel_layouts=stereo,volume={gain:.2f}dB,'
+         f'adelay={ms}|{ms},apad=pad_dur=0.1', '-c:a', 'pcm_s16le', out.name], out.parent)
+
+
+def background_stem(voice: Path, music: Path, sfx: list[tuple[Path, float, float]], out: Path) -> None:
+    """Music + SFX on one bus, ducked automatically by the narration (sidechain), so nothing
+    competes with speech. sfx: (file, start_seconds, gain)."""
+    total = duration(voice)
+    inputs = ['-i', voice.name, '-i', music.name]
     for f, _, _ in sfx:
         inputs += ['-i', f.name]
-    fx = []
-    for i, (_, start, gain) in enumerate(sfx):
-        ms = int(start * 1000)
-        fx.append(f'[{3 + i}:a]volume={gain},adelay={ms}|{ms}[s{i}]')
-    sfx_mix = ''.join(f'[s{i}]' for i in range(len(sfx)))
-    audio = (f'[1:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[nar][key];'
-             f'[2:a]volume=0.22[mus];[mus][key]sidechaincompress=threshold=0.04:ratio=8:attack=15:release=350[duck];'
-             + (';'.join(fx) + ';' if fx else '') +
-             f'[nar][duck]{sfx_mix}amix=inputs={2 + len(sfx)}:normalize=0:duration=first,'
-             f'afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2,'
-             f'loudnorm=I={config.get("TARGET_LOUDNESS_LUFS")}:TP=-1.5:LRA=11[aout]')
+    fx = [f'[{2 + i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={g},adelay={int(t * 1000)}|{int(t * 1000)}[s{i}]'
+          for i, (_, t, g) in enumerate(sfx)]
+    bus_in = '[mus]' + ''.join(f'[s{i}]' for i in range(len(sfx)))
+    graph = (f'[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={BG_BASE_GAIN}[mus];' +
+             (';'.join(fx) + ';' if fx else '') +
+             f'{bus_in}amix=inputs={1 + len(sfx)}:normalize=0:duration=first[bus];'
+             f'[0:a]aresample=48000,aformat=channel_layouts=stereo[key];'
+             f'[bus][key]sidechaincompress=threshold=0.02:ratio=6:attack=5:release=400:makeup=1[duck];'
+             f'[duck]atrim=0:{total:.3f}[out]')
+    run([*inputs, '-filter_complex', graph, '-map', '[out]', '-c:a', 'pcm_s16le', out.name], out.parent)
+
+
+def window_levels(path: Path, seconds: float, step: float = 0.5) -> list[float]:
+    """Mean level (dBFS) per window; -91 for digital silence."""
+    vals, t = [], 0.0
+    while t < seconds - 1e-6:
+        p = subprocess.run([ffmpeg_bin(), '-hide_banner', '-ss', f'{t}', '-t', f'{step}', '-i', str(path),
+                            '-af', 'volumedetect', '-f', 'null', '-'], capture_output=True, text=True)
+        m = re.search(r'mean_volume:\s*(-?[\d.]+|-inf)', p.stderr)
+        vals.append(-91.0 if not m or m.group(1) == '-inf' else float(m.group(1)))
+        t += step
+    return vals
+
+
+def opening_intelligibility(voice: Path, background: Path, *, seconds: float = 3.0, min_margin_db: float = 15.0) -> dict:
+    """Voice-to-background margin in the opening seconds, from the stems (same master gain applies
+    to both, so the margin holds in the final mix). Also checks the first word starts promptly."""
+    v, b = window_levels(voice, seconds), window_levels(background, seconds)
+    speech = [(i, vv - bb) for i, (vv, bb) in enumerate(zip(v, b)) if vv > -40]
+    worst = min((m for _, m in speech), default=None)
+    first = next((i * 0.5 for i, vv in enumerate(v) if vv > -40), None)
+    return {'margin_db_by_window': [round(m, 1) for _, m in speech], 'worst_margin_db': None if worst is None else round(worst, 1),
+            'first_speech_s': first, 'passed': worst is not None and worst >= min_margin_db and first is not None and first <= 1.0}
+
+
+def master(voice: Path, background: Path, out: Path) -> None:
+    """Two-pass loudnorm (linear): measure first, then apply one constant gain. No gain ramp at the start."""
+    mix = f'[0:a][1:a]amix=inputs=2:normalize=0:duration=first'
+    target = config.get('TARGET_LOUDNESS_LUFS')
+    stats = run(['-i', voice.name, '-i', background.name, '-filter_complex',
+                 f'{mix},loudnorm=I={target}:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-'], out.parent)
+    js = json.loads(stats[stats.rindex('{'):stats.rindex('}') + 1])
+    run(['-i', voice.name, '-i', background.name, '-filter_complex',
+         f'{mix},loudnorm=I={target}:TP=-1.5:LRA=11:linear=true:measured_I={js["input_i"]}:measured_TP={js["input_tp"]}:'
+         f'measured_LRA={js["input_lra"]}:measured_thresh={js["input_thresh"]}:offset={js["target_offset"]}', '-c:a', 'pcm_s16le',
+         out.name], out.parent)
+
+
+def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Path, float, float]],
+             subs: Path, out: Path, *, label: str = 'AI-generated illustration', lead_in: float = LEAD_IN) -> dict:
+    """clips: ordered video beats; narration: raw joined voice; sfx: (file, start_seconds, gain) on the
+    voice timeline (lead_in is added here). Returns the opening-intelligibility report."""
+    cwd = out.parent
+    voice = cwd / f'{out.stem}_voice.wav'
+    bg = cwd / f'{out.stem}_bg.wav'
+    mixed = cwd / f'{out.stem}_mix.wav'
+    voice_stem(narration, voice, lead_in=lead_in)
+    background_stem(voice, music, [(f, t + lead_in, g) for f, t, g in sfx], bg)
+    intel = opening_intelligibility(voice, bg)
+    master(voice, bg, mixed)
+    total = duration(voice)
+    lst = cwd / f'{out.stem}_clips.txt'
+    lst.write_text(''.join(f"file '{c.name}'\n" for c in clips), encoding='utf-8')
     video = (f"[0:v]subtitles={subs.name},"
              f"drawtext=fontfile='{_font()}':text='{label}':fontcolor=white@0.70:fontsize=30:x=40:y=60:"
              f"box=1:boxcolor=black@0.35:boxborderw=10,"
              f'fade=t=out:st={max(0.0, total - 1.0):.2f}:d=1.0,format=yuv420p[vout]')
-    run([*inputs, '-filter_complex', audio + ';' + video, '-map', '[vout]', '-map', '[aout]', '-t', f'{total:.3f}',
+    run(['-f', 'concat', '-safe', '0', '-i', lst.name, '-i', mixed.name, '-filter_complex',
+         video + f';[1:a]afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2[aout]',
+         '-map', '[vout]', '-map', '[aout]', '-t', f'{total:.3f}',
          '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-r', FPS, '-pix_fmt', 'yuv420p',
          '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', out.name], cwd, timeout=1800)
+    return intel
 
 
 # ── technical QA ─────────────────────────────────────────────────────────

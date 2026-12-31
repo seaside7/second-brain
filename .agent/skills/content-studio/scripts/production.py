@@ -384,12 +384,15 @@ def tts_asset(conn, job_id, voice_key: str, lang: str, provider: str, paras: lis
 
 # ── render + deliver ─────────────────────────────────────────────────────
 def render_preview(d: Path, voice_key: str, paras: list[str], audio_parts: list[Path], beats: list[dict],
-                   visuals: dict, music: Path, sfx: dict) -> Path:
+                   visuals: dict, music: Path, sfx: dict) -> tuple[Path, dict]:
+    """Render one preview from existing assets. Returns (mp4, opening-intelligibility report)."""
     work = d / 'work' / voice_key
     work.mkdir(parents=True, exist_ok=True)
     narr = work / 'narration.wav'
-    spans = render.concat_narration(audio_parts, narr)
-    total = render.duration(narr)
+    raw_spans = render.concat_narration(audio_parts, narr)
+    lead = render.LEAD_IN
+    spans = [(a + lead, b + lead) for a, b in raw_spans]              # final (video) timeline
+    total = render.duration(narr) + lead + 0.1
     clips = []
     for i, b in enumerate(beats):
         start = 0.0 if i == 0 else spans[i][0]
@@ -403,19 +406,88 @@ def render_preview(d: Path, voice_key: str, paras: list[str], audio_parts: list[
         clips.append(out)
     subs = work / 'subs.ass'
     render.write_ass(paras, spans, subs)
+    # SFX on the voice timeline. Never on top of the opening line: a beat-1 effect is only kept if
+    # it ends before the first word; the others sit in the pause before their beat and are ducked
+    # automatically by the narration sidechain anyway.
     events = []
     for i, b in enumerate(beats):
-        if b.get('sfx') in sfx:
-            events.append((sfx[b['sfx']], max(0.0, (spans[i][0] if i else 0.0) - 0.3), 0.55))
+        f = sfx.get(b.get('sfx') or '')
+        if not f:
+            continue
+        if i == 0:
+            if render.duration(f) <= lead:
+                events.append((f, -lead, 0.55))
+            continue
+        events.append((f, max(0.0, raw_spans[i][0] - 0.35), 0.55))
     for f in [music] + [e[0] for e in events]:
         tgt = work / f.name
         if not tgt.exists():
             tgt.write_bytes(f.read_bytes())
     out = d / 'previews' / f'EP001_preview_{voice_key}.mp4'
     tmp = work / out.name
-    render.assemble(clips, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events], subs, tmp)
+    intel = render.assemble(clips, narr, work / music.name, [(work / e[0].name, e[1], e[2]) for e in events], subs, tmp)
     out.write_bytes(tmp.read_bytes())
-    return out
+    return out, intel
+
+
+def preview_qa(path: Path, intel: dict) -> dict:
+    q = render.qa(path, max_seconds=config.get_float('PREVIEW_SECONDS') + 15,
+                  target_lufs=config.get_float('TARGET_LOUDNESS_LUFS'))
+    q['opening'] = intel
+    q['checks']['opening_intelligibility'] = bool(intel.get('passed'))
+    q['passed'] = all(q['checks'].values())
+    return q
+
+
+def existing_assets(conn, job_id: int, sb: dict, ex: dict, voice_keys: list[str], d: Path) -> tuple[dict, dict]:
+    """Look up finished assets only. Raises StopRun if anything is missing: never generates."""
+    rows = conn.execute("SELECT kind, path FROM asset WHERE job_id=? AND status='done'", (job_id,)).fetchall()
+    have = {Path(r['path']).name: Path(r['path']) for r in rows if r['path'] and Path(r['path']).exists()}
+    visuals = {}
+    for b in sb['beats']:
+        name = f'beat{b["beat"]}_{b["type"]}.{"png" if b["type"] == "image" else "mp4"}'
+        if name not in have:
+            raise StopRun(f'Missing visual asset {name}; refusing to regenerate in a re-render')
+        visuals[b['beat']] = have[name]
+    audio = {}
+    for key in voice_keys:
+        lang = key.split('_')[0]
+        ext = 'mp3' if key.endswith('eleven') else 'wav'
+        parts = []
+        for i in range(len(ex[lang])):
+            name = f'{key}_p{i + 1}.{ext}'
+            if name not in have:
+                raise StopRun(f'Missing narration asset {name}; refusing to regenerate in a re-render')
+            parts.append(have[name])
+        audio[key] = parts
+    return visuals, audio
+
+
+def rerender(conn, job_id: int, voice_keys: list[str], *, out=print) -> dict:
+    """Re-render previews from existing paid assets only (no provider calls, no spend)."""
+    sb = artifacts.load(artifacts.latest(conn, job_id, 'storyboard'))
+    script = artifacts.load(artifacts.latest(conn, job_id, 'script'))
+    if not sb or not script:
+        raise StopRun(f'Job #{job_id} has no storyboard/script')
+    if narration_hash(script) != script['narration_sha256']:
+        raise StopRun('Narration hash mismatch; refusing to render')
+    ex = sb['excerpt']
+    d = episode_dir(script['episode_code'])
+    spent_before = budget.committed(conn, job_id=job_id)
+    visuals, audio = existing_assets(conn, job_id, sb, ex, voice_keys, d)
+    music, whoosh, clang = d / 'assets' / 'music_bed.wav', d / 'assets' / 'sfx_whoosh.wav', d / 'assets' / 'sfx_metal.wav'
+    previews, qa = {}, {}
+    labels = {k: lbl for k, _, _, lbl in VOICES}
+    for key in voice_keys:
+        lang = key.split('_')[0]
+        path, intel = render_preview(d, key, ex[lang], audio[key], sb['beats'], visuals, music,
+                                     {'whoosh': whoosh, 'metal': clang})
+        previews[key], qa[key] = str(path), preview_qa(path, intel)
+        out(f'  re-rendered {labels[key]}: opening margin {intel["worst_margin_db"]} dB, first word at {intel["first_speech_s"]}s')
+    artifacts.save(conn, job_id, 'preview_qa', qa)
+    if budget.committed(conn, job_id=job_id) != spent_before:
+        raise StopRun('Unexpected spend during re-render')     # defensive: re-render must be free
+    return {'job_id': job_id, 'previews': previews, 'qa': qa, 'storyboard': sb}
 
 
 def run_pilot(conn, code: str = 'EP001', *, wait_minutes: float | None = None, doc_fetcher=None, executor=None,
@@ -456,15 +528,14 @@ def run_pilot(conn, code: str = 'EP001', *, wait_minutes: float | None = None, d
             render.synth_clang(clang)
         if conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'GENERATING_ASSETS':
             sm.transition(conn, job_id, 'ASSEMBLING', expect='GENERATING_ASSETS', reason='assets ready')
-        previews = {}
+        previews, intel = {}, {}
         for key, lang, prov, label in VOICES:
-            previews[key] = render_preview(d, key, ex[lang], audio[key], sb['beats'], visuals, music,
-                                           {'whoosh': whoosh, 'metal': clang})
+            previews[key], intel[key] = render_preview(d, key, ex[lang], audio[key], sb['beats'], visuals, music,
+                                                       {'whoosh': whoosh, 'metal': clang})
             out(f'  rendered {label}')
         if conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'ASSEMBLING':
             sm.transition(conn, job_id, 'VIDEO_QA', reason='previews rendered')
-        qa = {k: render.qa(v, max_seconds=config.get_float('PREVIEW_SECONDS') + 15,
-                           target_lufs=config.get_float('TARGET_LOUDNESS_LUFS')) for k, v in previews.items()}
+        qa = {k: preview_qa(v, intel[k]) for k, v in previews.items()}
         artifacts.save(conn, job_id, 'preview_qa', qa)
         return {'job_id': job_id, 'previews': {k: str(v) for k, v in previews.items()}, 'qa': qa, 'storyboard': sb}
     except providers.ProviderError as e:
@@ -484,22 +555,27 @@ def run_pilot(conn, code: str = 'EP001', *, wait_minutes: float | None = None, d
         raise StopRun(f'Budget pause in {st}: {e}')
 
 
-def deliver(conn, result: dict, *, client=None) -> list[dict]:
-    """Send the four previews to Telegram with per-voice details and the pilot cost."""
+def deliver(conn, result: dict, *, client=None, note: str | None = None) -> list[dict]:
+    """Send the rendered previews to Telegram with per-voice QA and the pilot cost."""
     p = client or providers
     job_id = result['job_id']
     chats = sorted(config.telegram_allowed('chat'))
     sent = []
     for key, lang, prov, label in VOICES:
+        if key not in result['previews']:
+            continue
         q = result['qa'][key]
+        op = q.get('opening') or {}
         cap = (f'<b>{label}</b>\n{q["duration_s"]}s | {q["integrated_lufs"]} LUFS | '
+               f'opening voice margin {op.get("worst_margin_db")} dB, first word {op.get("first_speech_s")}s | '
                f'QA {"passed" if q["passed"] else "check: " + ", ".join(k for k, v in q["checks"].items() if not v)}')
         for chat in chats:
             sent.append(p.telegram_send_file(chat, result['previews'][key], cap, 'sendVideo'))
     spent = budget.committed(conn, job_id=job_id)
     by = conn.execute('SELECT provider, stage, ROUND(SUM(cost_idr)) AS idr FROM usage_event WHERE job_id=? '
                       'GROUP BY provider, stage ORDER BY idr DESC', (job_id,)).fetchall()
-    msg = ('<b>EP001 pilot - 4 previews delivered</b>\n' +
+    head = note or '<b>EP001 pilot - 4 previews delivered</b>'
+    msg = (head + '\n' +
            '\n'.join(f'- {r["provider"]} / {r["stage"]}: Rp{r["idr"]:,.0f}' for r in by) +
            f'\n<b>Total pilot spend: Rp{spent:,.0f}</b> of Rp{config.get_float("PILOT_BUDGET_IDR"):,.0f}\n'
            'Reply with your narrator choice per language. Nothing else will be generated or published until you approve '
