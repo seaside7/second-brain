@@ -191,20 +191,24 @@ def _balanced_lines(text: str) -> tuple[str, str]:
 
 
 def thumbnail_pro(img: Path, text: str, out: Path) -> None:
-    """Dedicated thumbnail (EDITORIAL_RULES 1-5): cinematic image, top contrast band, vignette, balanced two-line
-    headline (first line white, second line gold), heavy outline + shadow for phone readability."""
+    """Dedicated thumbnail (EDITORIAL_RULES 1-5): cinematic image, smooth top gradient for contrast (no hard band
+    edges), vignette, balanced two-line headline (first line white, second line gold), heavy outline + shadow."""
     l1, l2 = _balanced_lines(text)
     longest = max(len(l1), len(l2))
     fs = min(150, int(1000 / (0.62 * max(1, longest))))
     font = _font()
-    t1 = _txt(out.parent, f'{out.stem}_l1.txt', l1)
-    t2 = _txt(out.parent, f'{out.stem}_l2.txt', l2)
+    t1 = _txt(out.parent, f'_{out.stem}_l1.txt', l1)
+    t2 = _txt(out.parent, f'_{out.stem}_l2.txt', l2)
     common = f"fontfile='{font}':fontsize={fs}:borderw=12:bordercolor=black@0.9:shadowx=6:shadowy=8:shadowcolor=black@0.6:x=(w-text_w)/2"
-    vf = (f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},eq=contrast=1.12:saturation=1.15,vignette=angle=PI/4.5,'
-          f'drawbox=x=0:y=0:w=iw:h=ih*0.40:color=black@0.18:t=fill,drawbox=x=0:y=0:w=iw:h=ih*0.30:color=black@0.22:t=fill,'
-          f"drawtext={common}:textfile={t1}:fontcolor=white:y=h*0.07"
-          + (f",drawtext={common}:textfile={t2}:fontcolor=#FFC93C:y=h*0.07+{int(fs * 1.12)}" if l2 else ''))
-    run(['-i', str(img), '-vf', vf, '-frames:v', '1', '-q:v', '2', out.name], out.parent)
+    graph = (f'[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},eq=contrast=1.12:saturation=1.15,'
+             f'vignette=angle=PI/4.5,format=rgba[base];'
+             f"color=c=black:s={W}x{H},format=rgba,geq=r=0:g=0:b=0:a='255*0.62*pow(max(0\\,1-Y/(H*0.46))\\,1.6)'[grad];"
+             f'[base][grad]overlay=0:0,format=rgb24,'
+             f"drawtext={common}:textfile={t1}:fontcolor=white:y=h*0.07"
+             + (f",drawtext={common}:textfile={t2}:fontcolor=#FFC93C:y=h*0.07+{int(fs * 1.12)}" if l2 else '') + '[v]')
+    run(['-i', str(img), '-filter_complex', graph, '-map', '[v]', '-frames:v', '1', '-q:v', '2', out.name], out.parent)
+    for t in (t1, t2):
+        (out.parent / t).unlink(missing_ok=True)
 
 
 def review_copy(src: Path, out: Path, *, max_mb: float = 48.0) -> Path:
