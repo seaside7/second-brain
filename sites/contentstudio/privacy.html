@@ -32,33 +32,37 @@
     <ul>
       <li>The Studio connects to YouTube only through the owner's own Google authorization, and only to channels the owner controls.</li>
       <li>Uploaded videos are always set to <strong>private</strong>. The Studio never makes a video public or unlisted.</li>
-      <li>The Studio does not read YouTube Analytics, comments, subscriber lists, watch history, or Google profile information (name, email, or photo).</li>
+      <li>For the owner's own two channels only, the Studio reads YouTube performance figures (views, watch time, audience retention, audience countries, traffic sources, subscriber changes) for the owner's private dashboard. It does not read comments, individual viewers, watch history, revenue, or Google profile information.</li>
       <li>YouTube data is not sold, used for advertising, or sent to AI model providers.</li>
       <li>The owner can revoke access at any time (section 7).</li>
     </ul>
 
     <h2>2. Google and YouTube data we access</h2>
-    <p>The Studio requests two OAuth scopes, one authorization per YouTube channel:</p>
+    <p>The Studio requests four OAuth scopes, one authorization per YouTube channel:</p>
     <table>
       <thead><tr><th>Scope</th><th>Why it is requested</th></tr></thead>
       <tbody>
         <tr><td><code>https://www.googleapis.com/auth/youtube.upload</code></td><td>Upload private videos to the owner's channel.</td></tr>
         <tr><td><code>https://www.googleapis.com/auth/youtube.force-ssl</code></td><td>Set the custom thumbnail and upload caption (subtitle) files for those videos, and read back their processing status.</td></tr>
+        <tr><td><code>https://www.googleapis.com/auth/youtube.readonly</code></td><td>Read the channel's video statistics (view, like and comment counts) and the channel identity. Read-only.</td></tr>
+        <tr><td><code>https://www.googleapis.com/auth/yt-analytics.readonly</code></td><td>Read YouTube Analytics reports for the owner's channels: totals and daily views per video, watch time, average view duration, average percentage viewed, audience retention curve, audience countries, traffic sources, and subscriber changes. Read-only; revenue is not requested.</td></tr>
       </tbody>
     </table>
-    <p>The Studio reads only the following from the YouTube Data API:</p>
+    <p>The Studio reads only the following from the YouTube Data API and the YouTube Analytics API:</p>
     <ul>
       <li><strong>Channel identity</strong>: the channel ID, title and handle of the authorized channel. Before a token is saved, the Studio checks that the authorized channel is the expected channel.</li>
       <li><strong>Upload status</strong>: the processing and privacy status of videos the Studio uploaded, and the caption tracks attached to them.</li>
       <li><strong>Upload list</strong>: the titles and IDs of the channel's 25 most recent uploads, used only to recover an interrupted upload so that the same video is not uploaded twice.</li>
     </ul>
-    <p>The Studio does not request Google profile or email scopes, and it does not read YouTube Analytics, comments, subscriber data or watch history.</p>
+    <p>The Studio does not request Google profile or email scopes, revenue (monetary) scopes, or comment scopes, and it does not read watch history or individual viewers.</p>
 
     <h2>3. How we use this data</h2>
     <ul>
       <li>To upload finished, owner-approved videos as private videos, with captions and a thumbnail.</li>
       <li>To confirm that each upload belongs to the expected channel, and to refuse writes to any other channel.</li>
       <li>To check processing status, and to recover an interrupted upload without uploading the same video twice.</li>
+      <li>To show the owner, in the private dashboard, how the owner's own videos perform: views, watch time, average view duration, retention, audience countries, traffic sources and subscriber changes. These are aggregate figures, not data about individual viewers.</li>
+      <li>Owner-entered monetization figures (for example qualified views and watch hours from YouTube Studio) are typed in by the owner with the date shown in YouTube Studio. The Studio does not calculate them from YouTube data.</li>
     </ul>
     <p>We do not use Google user data for advertising, for profiling, or to train AI models. We do not transfer it to third parties except where needed to operate the features described here (section 5).</p>
 
@@ -69,6 +73,7 @@
         <tr><td>OAuth tokens (one file per channel)</td><td>The owner's computer only</td><td>Kept in files excluded from version control. Never copied to the web server, the dashboard, Telegram or any AI provider.</td></tr>
         <tr><td>Production database (jobs, approvals, publication records, YouTube video and channel IDs, cost records)</td><td>The owner's computer</td><td>The source of truth.</td></tr>
         <tr><td>Database snapshot for the owner's private dashboard</td><td>Owner's private web server</td><td>A copy of the production database, excluding the web cache. It contains no OAuth tokens and no media files. It is available only after the owner signs in to the private dashboard.</td></tr>
+        <tr><td>YouTube statistics and Analytics reports (API data)</td><td>The owner's computer and the private server's database snapshot</td><td>Kept for 30 days, then deleted. Removed for a channel as soon as its access is revoked and the Studio detects it. Shown only in the owner's private dashboard.</td></tr>
         <tr><td>Video, audio and image files</td><td>The owner's computer</td><td>Not uploaded to the web server.</td></tr>
       </tbody>
     </table>
@@ -94,6 +99,8 @@
     <h2>6. Retention</h2>
     <ul>
       <li><strong>OAuth tokens</strong> are kept until the owner revokes access or deletes the token file.</li>
+      <li><strong>YouTube statistics and Analytics reports</strong> are kept for 30 days and then deleted. When a channel's access is revoked, the Studio deletes that channel's statistics and reports the next time it runs (at most 6 hours later).</li>
+      <li><strong>Owner-entered monetization figures</strong> are kept until the owner deletes them.</li>
       <li><strong>Production records and the dashboard snapshot</strong> are kept until the owner deletes them.</li>
       <li><strong>Temporary render and cache files</strong> are kept on the owner's computer. They are removed manually by the owner; the Studio does not yet delete them automatically.</li>
       <li><strong>The public website</strong> does not collect personal data. The web server keeps standard access logs (IP address, time, page requested) for security and operation, rotated on the server's normal schedule.</li>
@@ -102,6 +109,7 @@
     <h2>7. Revocation and deletion</h2>
     <ul>
       <li><strong>Revoke access</strong>: open <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>, choose the AI Content Studio app, and remove access. Revocation stops all future API calls.</li>
+      <li><strong>Delete YouTube statistics and reports</strong>: they are deleted automatically 30 days after collection, or when access to a channel is revoked. The owner can also delete a channel's API data at any time with the Studio's purge command.</li>
       <li><strong>Delete local tokens</strong>: after revoking, the owner deletes the token files from the owner's computer.</li>
       <li><strong>Delete uploaded videos</strong>: the owner removes them in YouTube Studio. Deleting a video also removes its captions and thumbnail.</li>
       <li><strong>Delete records</strong>: the owner deletes production records from the local database and re-syncs the dashboard snapshot.</li>
