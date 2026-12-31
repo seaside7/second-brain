@@ -203,7 +203,7 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
     results = {}
     for key, ids in _live_videos(conn).items():
         run = _start(conn, 'reports', key)
-        problems = []
+        problems, delayed = [], []
         try:
             if an_factory:
                 an = an_factory(key)
@@ -216,6 +216,10 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                 pub = dates[vid]
                 if not pub:
                     problems.append({'video': vid, 'skipped': 'no publish date yet (run stats first)'})
+                    continue
+                if pub > end:
+                    delayed.append({'video': vid, 'reason': f'published {pub.isoformat()}; Analytics data ends {end.isoformat()} '
+                                                            '(about 2 days lag), so no report window yet'})
                     continue
                 start = pub.isoformat()
                 jobs = [
@@ -232,6 +236,9 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                 ]
                 for report, kw in jobs:
                     problems += _run_job(conn, an, key, vid, report, kw)
+            if known and min(known) > end:
+                delayed.append({'channel': key, 'reason': 'no Analytics window yet (channel published within the lag)'})
+                known = []
             if known:
                 problems += _run_job(conn, an, key, None, 'channel_daily', dict(
                     start=week_start.isoformat(), end=end.isoformat(), metrics=['views', 'subscribersGained', 'subscribersLost'],
@@ -243,7 +250,7 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                     start=(end - timedelta(days=YPP_WINDOW_DAYS - 1)).isoformat(), end=end.isoformat(),
                     metrics=['views', 'estimatedMinutesWatched', 'subscribersGained', 'subscribersLost']))
             status = 'partial' if problems else 'ok'
-            _finish(conn, run, status, {'problems': problems, 'window_end': end.isoformat()})
+            _finish(conn, run, status, {'problems': problems, 'delayed': delayed, 'window_end': end.isoformat()})
             results[key] = status
         except Y.AuthError as e:
             status = 'auth_revoked' if e.revoked else 'failed'
