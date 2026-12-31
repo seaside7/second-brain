@@ -108,7 +108,8 @@ class Base(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self._env = {k: os.environ.get(k) for k in ('STUDIO_STORAGE_DIR', 'PILOT_BUDGET_IDR', 'STUDIO_TELEGRAM_ALLOWED_USER_IDS',
                                                     'STUDIO_TELEGRAM_ALLOWED_CHAT_IDS', 'MAX_MONTHLY_BUDGET_IDR')}
-        os.environ.update({'STUDIO_STORAGE_DIR': str(self.tmp / 'media'), 'PILOT_BUDGET_IDR': '30000',
+        self._env['LIBRARY_ENABLED'] = os.environ.get('LIBRARY_ENABLED')
+        os.environ.update({'LIBRARY_ENABLED': 'false', 'STUDIO_STORAGE_DIR': str(self.tmp / 'media'), 'PILOT_BUDGET_IDR': '30000',
                            'STUDIO_TELEGRAM_ALLOWED_USER_IDS': '111', 'STUDIO_TELEGRAM_ALLOWED_CHAT_IDS': '222',
                            'MAX_MONTHLY_BUDGET_IDR': '1500000'})
         self.conn = schema.open_db(self.tmp / 'cs.db')

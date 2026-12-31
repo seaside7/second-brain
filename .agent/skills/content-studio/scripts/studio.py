@@ -376,6 +376,40 @@ def cmd_produce(a) -> int:
     return 0
 
 
+def cmd_library(a) -> int:
+    import library
+    conn = schema.open_db()
+    if a.action == 'index':
+        n = library.index_episode(conn, a.episode)
+        if a.episode == 'EP001':
+            _record_ep001_usage(conn, library)
+        print(f'indexed {n} new image(s); library size {conn.execute("SELECT COUNT(*) FROM image_library").fetchone()[0]}')
+    elif a.action == 'search':
+        row, dec = library.choose(conn, a.query, episode=a.episode, beat=a.beat, record=False)
+        for c in sorted(dec['candidates'], key=lambda x: -x['total']):
+            print(f'  #{c["image_id"]} {c["total"]:5.1f} {Path(c["path"]).name:<34} {c["scores"]} '
+                  f'{"BLOCKED: " + c["blocked"] if c["blocked"] else ""} | {c["reason"]}')
+        print(f'decision: {dec["decision"]}' + (f' -> #{row["id"]} {Path(row["path"]).name}' if row else ''))
+    else:
+        for r in conn.execute('SELECT l.*, (SELECT COUNT(*) FROM image_usage u WHERE u.image_id=l.id) uses FROM image_library l ORDER BY id'):
+            print(f'  #{r["id"]:<3} {Path(r["path"]).name:<36} uses {r["uses"]} | {r["subject"]} | {r["period"]} | {r["location"]} | '
+                  f'{r["composition"]} | Rp{r["cost_idr"]:,.0f}{" | REAL PHOTO " + (r["licence"] or "") if r["is_real_photo"] else ""}')
+    return 0
+
+
+def _record_ep001_usage(conn, library):
+    """Record where EP001 already uses each indexed image (for repetition limits)."""
+    if conn.execute("SELECT COUNT(*) FROM image_usage WHERE episode='EP001'").fetchone()[0]:
+        return
+    placements = {'beat2_image.png': [2, 9], 'beat3_image.png': [3], 'beat4_image.png': [4], 'beat6_image.png': [6],
+                  'beat7_image.png': [7], 'beat11_image.png': [11], 'beat16_image.png': [16], 'beat17_image.png': [17],
+                  'beat18_image.png': [18], 'beatvitrine_image.png': [12, 14], 'beatthumbnail_image.png': ['thumbnail'],
+                  'met_flying_fish_pendant.jpg': [13]}
+    for r in conn.execute('SELECT id, path FROM image_library WHERE episode=?', ('EP001',)).fetchall():
+        for b in placements.get(Path(r['path']).name, []):
+            library.record_usage(conn, r['id'], episode='EP001', beat=b, job_id=6, kind='generated' if b != 9 else 'reused')
+
+
 VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
@@ -418,6 +452,11 @@ def main(argv=None) -> int:
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
+    lb = sub.add_parser('library')
+    lb.add_argument('action', choices=['index', 'search', 'list'])
+    lb.add_argument('query', nargs='?', default='')
+    lb.add_argument('--episode', default='EP001')
+    lb.add_argument('--beat', default=None)
     pr = sub.add_parser('produce')
     pr.add_argument('--episode', default='EP001')
     pr.add_argument('--wait', type=float, default=20.0)
@@ -436,7 +475,7 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
             'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot,
-            'rerender': cmd_rerender, 'produce': cmd_produce}[a.cmd](a)
+            'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library}[a.cmd](a)
 
 
 if __name__ == '__main__':

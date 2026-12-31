@@ -355,6 +355,37 @@ def higgsfield_asset(conn, job_id, beat: dict, out_dir: Path, *, client=None) ->
                       produce=produce, units_of=lambda m: ({**units, 'quoted_usd': charge}, charge))
 
 
+def _image_body(prompt: str) -> dict:
+    return {'prompt': prompt, 'resolution': '2k', 'aspect_ratio': '9:16'}
+
+
+def image_cached(conn, prompt: str):
+    row = _asset(conn, _h('higgsfield', config.get('HIGGSFIELD_IMAGE_MODEL'), _image_body(prompt)))
+    return Path(row['path']) if row and row['status'] == 'done' and row['path'] and Path(row['path']).exists() else None
+
+
+def image_beat(conn, job_id, beat: dict, out_dir: Path, *, episode: str, client=None, judge_executor=None,
+               describe_executor=None, exclude_paths=()) -> Path:
+    """Image for a beat: exact cache hit -> library reuse (score >= 80, repetition rules) -> generate + register."""
+    import library
+    hit = image_cached(conn, beat['prompt'])
+    if hit:
+        return hit
+    if not config.flag('LIBRARY_ENABLED'):
+        return higgsfield_asset(conn, job_id, beat, out_dir, client=client)
+    row, decision = library.choose(conn, beat['prompt'], episode=episode, beat=beat['beat'], job_id=job_id,
+                                   executor=judge_executor, exclude_paths=exclude_paths)
+    if row:
+        library.record_usage(conn, row['id'], episode=episode, beat=beat['beat'], job_id=job_id, kind='reused')
+        return Path(row['path'])
+    path = higgsfield_asset(conn, job_id, beat, out_dir, client=client)
+    cost = (_asset(conn, _h('higgsfield', config.get('HIGGSFIELD_IMAGE_MODEL'), _image_body(beat['prompt']))) or {'cost_idr': 0})['cost_idr']
+    iid = library.register(conn, path, source='higgsfield', episode=episode, beat=beat['beat'], prompt=beat['prompt'],
+                           cost_idr=cost, licence='AI-generated (Higgsfield Muse Image 2.0)', executor=describe_executor)
+    library.record_usage(conn, iid, episode=episode, beat=beat['beat'], job_id=job_id, kind='generated')
+    return path
+
+
 def tts_asset(conn, job_id, voice_key: str, lang: str, provider: str, paras: list[str], i: int, out_dir: Path,
               *, client=None) -> Path:
     p = client or providers
@@ -512,7 +543,9 @@ def run_pilot(conn, code: str = 'EP001', *, wait_minutes: float | None = None, d
         # narration integrity: exact approved text only
         if narration_hash(script) != script['narration_sha256']:
             raise StopRun('Narration hash mismatch; refusing to synthesize')
-        visuals = {b['beat']: higgsfield_asset(conn, job_id, b, d / 'assets', client=client) for b in sb['beats']}
+        visuals = {b['beat']: (image_beat(conn, job_id, b, d / 'assets', episode=code, client=client)
+                               if b['type'] == 'image' else higgsfield_asset(conn, job_id, b, d / 'assets', client=client))
+                   for b in sb['beats']}
         out(f'  visuals ready: {len(visuals)} (generated once, shared by all previews)')
         audio = {}
         for key, lang, prov, _ in VOICES:

@@ -125,10 +125,17 @@ def estimate(conn, script, beats, excerpt_n) -> list[dict]:
     rate = config.get_float('USD_IDR_RATE')
     img_usd = providers.higgsfield_estimate(config.get('HIGGSFIELD_IMAGE_MODEL'), {'prompt': 'x', 'resolution': '2k', 'aspect_ratio': '9:16'}) or 0.01
     vid_usd = providers.higgsfield_estimate(config.get('HIGGSFIELD_VIDEO_MODEL'), {'prompt': 'x', 'duration': 5, 'resolution': '720p', 'aspect_ratio': '9:16'}) or 0.4
-    new_img = sum(1 for b in beats if b['type'] == 'image' and not _cached(conn, 'higgsfield', config.get('HIGGSFIELD_IMAGE_MODEL'),
-                                                                            {'prompt': b['prompt'], 'resolution': '2k', 'aspect_ratio': '9:16'}))
-    new_img += sum(1 for pr in EXTRA_IMAGES.values() if not _cached(conn, 'higgsfield', config.get('HIGGSFIELD_IMAGE_MODEL'),
-                                                                   {'prompt': pr, 'resolution': '2k', 'aspect_ratio': '9:16'}))
+    import library
+    wanted = [(b['beat'], b['prompt']) for b in beats if b['type'] == 'image'] + list(EXTRA_IMAGES.items())
+    new_img, reuse_img = 0, 0
+    for beat_no, prompt in wanted:
+        if P.image_cached(conn, prompt):
+            continue
+        row, _ = library.choose(conn, prompt, episode=script['episode_code'], beat=beat_no, record=False)
+        if row:
+            reuse_img += 1
+        else:
+            new_img += 1
     new_vid = sum(1 for b in beats if b['type'] == 'animation' and not _cached(conn, 'higgsfield', config.get('HIGGSFIELD_VIDEO_MODEL'),
                                                                                 {'prompt': b['prompt'], 'duration': 5, 'resolution': '720p', 'aspect_ratio': '9:16'}))
     credits = 0
@@ -140,7 +147,7 @@ def estimate(conn, script, beats, excerpt_n) -> list[dict]:
                 credits += len(paras[i])
     items = [
         {'item': f'ElevenLabs narration, new paragraphs ({credits} credits; Sawyer EN + Ahmad ID)', 'usd': credits * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000},
-        {'item': f'Higgsfield new images x{new_img} (beats + display-case background + thumbnail)', 'usd': new_img * img_usd},
+        {'item': f'Higgsfield new images x{new_img} (library reuse at >= 80 relevance: {reuse_img})', 'usd': new_img * img_usd},
         {'item': f'Higgsfield new animations x{new_vid} (5 s, 720p 9:16)', 'usd': new_vid * vid_usd},
         {'item': 'Retake allowance (2 images + 1 animation, only if a visual is rejected)', 'usd': 2 * img_usd + vid_usd, 'reserve_only': True},
         {'item': 'Reused from pilot: beats 1-6 visuals, narration p1-p6, music, SFX', 'usd': 0.0},
@@ -224,7 +231,7 @@ def produce(conn, code='EP001', *, wait_minutes=20.0, out=print) -> dict:
 
 
 def _hf_image(conn, job_id, name, prompt, d):
-    return P.higgsfield_asset(conn, job_id, {'beat': name, 'type': 'image', 'prompt': prompt}, d / 'assets')
+    return P.image_beat(conn, job_id, {'beat': name, 'type': 'image', 'prompt': prompt}, d / 'assets', episode='EP001')
 
 
 def generate_and_render(conn, job_id, script, beats, excerpt_n, *, out=print) -> dict:
@@ -236,7 +243,9 @@ def generate_and_render(conn, job_id, script, beats, excerpt_n, *, out=print) ->
     os.environ['PILOT_BUDGET_IDR'] = str(cap_job)                       # paid_asset reserves against this job's cap
     visuals = {}
     for b in beats:
-        if b['type'] in ('image', 'animation'):
+        if b['type'] == 'image':
+            visuals[b['beat']] = P.image_beat(conn, job_id, b, d / 'assets', episode=code)
+        elif b['type'] == 'animation':
             visuals[b['beat']] = P.higgsfield_asset(conn, job_id, b, d / 'assets')
     for b in beats:
         if b['type'] == 'reuse':

@@ -55,8 +55,8 @@ class ModelRouterTests(unittest.TestCase):
 
     # ── registry shape ──
 
-    def test_registry_has_41_modules(self):
-        self.assertEqual(len(mr.MODULES), 41)
+    def test_registry_has_43_modules(self):
+        self.assertEqual(len(mr.MODULES), 43)
 
     def test_content_web_modules_are_openai_only(self):
         for m in ('content_web_research', 'content_web_verifier'):

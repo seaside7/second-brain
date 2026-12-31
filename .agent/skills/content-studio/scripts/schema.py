@@ -186,6 +186,42 @@ CREATE TABLE IF NOT EXISTS asset (
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS image_library (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    path         TEXT NOT NULL UNIQUE,  -- local file on the Windows PC
+    sha256       TEXT NOT NULL,
+    source       TEXT NOT NULL,         -- higgsfield / photo
+    licence      TEXT,                  -- e.g. 'AI-generated (Higgsfield)', 'CC0 (The Met)'
+    credit       TEXT,
+    episode      TEXT,
+    beat         TEXT,
+    prompt       TEXT,                  -- original generation prompt (AI images)
+    description  TEXT NOT NULL,         -- what the image actually shows (vision model)
+    subject      TEXT, period TEXT, location TEXT, composition TEXT, style TEXT,
+    keywords     TEXT NOT NULL,         -- JSON list
+    width        INTEGER, height INTEGER, orientation TEXT,
+    cost_idr     REAL NOT NULL DEFAULT 0,
+    is_real_photo INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS image_usage (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    image_id    INTEGER NOT NULL REFERENCES image_library(id),
+    episode     TEXT NOT NULL,
+    beat        TEXT,
+    job_id      INTEGER,
+    kind        TEXT NOT NULL,          -- generated / reused
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS library_decision (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    episode     TEXT, beat TEXT, job_id INTEGER,
+    requirement TEXT NOT NULL,
+    candidates  TEXT NOT NULL,          -- JSON: [{image_id, scores, total, blocked_reason}]
+    chosen_image_id INTEGER,
+    decision    TEXT NOT NULL,          -- reuse / generate
+    created_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS web_cache (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     scope       TEXT NOT NULL,          -- research / verifier (kept separate for independence)

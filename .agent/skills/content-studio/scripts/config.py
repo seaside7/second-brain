@@ -81,6 +81,13 @@ DEFAULTS = {
     'MUSIC_SOURCE': 'synth',
     'GATE_WAIT_MINUTES': '20',
     'TARGET_LOUDNESS_LUFS': '-14',
+    # --- Image library (reuse before generating) ---
+    'LIBRARY_ENABLED': 'true',
+    'LIBRARY_MIN_SCORE': '80',
+    'LIBRARY_SHORTLIST': '5',
+    'LIBRARY_MAX_USES_PER_EPISODE': '2',       # an image may appear at most twice in one episode
+    'LIBRARY_MAX_TOTAL_USES': '4',             # and in at most 4 placements overall
+    'LIBRARY_MIN_BEAT_GAP': '4',               # repeated image must be at least 4 beats apart
     'TEMP_ASSET_RETENTION_DAYS': '30',
 }
 

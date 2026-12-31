@@ -79,6 +79,27 @@ def google_tts(text: str, voice: str) -> bytes:
     return base64.b64decode(content)
 
 
+# ── OpenAI vision (image description) ───────────────────────────────────
+def openai_vision(prompt: str, jpeg: bytes, *, model: str, max_tokens: int = 900) -> tuple[str, dict]:
+    """Chat Completions with one image (base64 JPEG). Uses the existing OPENAI_API_KEY."""
+    key = os.environ.get('OPENAI_API_KEY', '')
+    if not key:
+        raise ProviderError('OPENAI_API_KEY not set')
+    url = os.environ.get('OPENAI_BASE_URL', 'https://api.openai.com/v1/chat/completions')
+    body = {'model': model, 'max_completion_tokens': max_tokens,
+            'messages': [{'role': 'user', 'content': [
+                {'type': 'text', 'text': prompt},
+                {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode(),
+                                                     'detail': 'high'}}]}]}
+    _, _, raw = _req(url, data=json.dumps(body).encode(), method='POST', timeout=180,
+                     headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
+    d = json.loads(raw)
+    text = ((d.get('choices') or [{}])[0].get('message') or {}).get('content') or ''
+    u = d.get('usage') or {}
+    return text, {'model': d.get('model', model), 'input_tokens': u.get('prompt_tokens', 0),
+                  'output_tokens': u.get('completion_tokens', 0)}
+
+
 # ── ElevenLabs ───────────────────────────────────────────────────────────
 def elevenlabs_tts(text: str, voice_id: str, *, previous_text: str = '', next_text: str = '') -> tuple[bytes, int]:
     """Returns (mp3 bytes, credits used). previous/next text keep prosody continuous
