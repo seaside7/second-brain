@@ -91,3 +91,7 @@ docs/bimstamp.png
 
 # Arabic root identification: Arramooz SQLite (GPL data, fetched per machine, see SKILL.md)
 .agent/skills/arabic-root/data/
+
+# AI Content Studio credentials (service accounts, OAuth clients)
+.agent/skills/content-studio/*.json
+.agent/workspaces/*/youtube_client_secret*.json
