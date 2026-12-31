@@ -1,0 +1,269 @@
+{
+  "episode": "EP002",
+  "title": {
+    "en": "How Did Moses Really Part the Sea?",
+    "id": "Bagaimana Nabi Musa Membelah Laut?"
+  },
+  "voices": {
+    "en": "en_eleven",
+    "id": "id_eleven"
+  },
+  "budget": {
+    "job_cap_idr": 30000,
+    "include_thumbnails": true,
+    "retake_reserve": false,
+    "note": "Cap Rp30,000 (owner, 2026-12-31). Retake allowance removed: any retake needs separate approval."
+  },
+  "format": {
+    "aspect": "9:16",
+    "target_seconds": [
+      150,
+      180
+    ],
+    "max_seconds": 180
+  },
+  "cta": {
+    "text": {
+      "en": "Share your answer in the comments!",
+      "id": "Tulis jawabanmu di komentar!"
+    },
+    "seconds": 3.0,
+    "source": "Owner Doc, Ending direction"
+  },
+  "beats": [
+    {
+      "beat": 1,
+      "paras": [
+        0
+      ],
+      "type": "image",
+      "motion": "slow aerial push-in",
+      "scene": "Hook: a coastal aerial view, a distant anonymous crowd at the shore, waves and wind, tension rising.",
+      "prompt": "Aerial view of an ancient Near Eastern coastline at dawn, a distant anonymous crowd on the sand, waves and low dramatic clouds, a long chariot dust trail far behind, cinematic scale. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": null
+    },
+    {
+      "beat": 2,
+      "paras": [
+        1,
+        2
+      ],
+      "type": "image",
+      "motion": "slow pan right",
+      "scene": "Tension: distant pursuit on the far shore, dark storm light over water.",
+      "prompt": "Storm light over a wide shallow sea, distant dust of a pursuing force on the far shore, dramatic low sky. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": null
+    },
+    {
+      "beat": 3,
+      "paras": [
+        3,
+        4
+      ],
+      "type": "animation",
+      "motion": "water walls moving",
+      "scene": "Scripture: moving water walls and a dry path. Staff as a symbolic object. No identifiable prophet.",
+      "prompt": "Slow motion: two great walls of sea water rising on either side of a dry sandy path, spray and wind moving across the surface, no human figure in frame. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": {
+        "en": "Quran, Ash-Shu'ara 26:63",
+        "id": "QS Asy-Syu'ara 26:63"
+      },
+      "motion_reason": "Storytelling-critical moving water (owner Doc: reserve paid motion for wind, moving water and ship wake)."
+    },
+    {
+      "beat": 4,
+      "paras": [
+        5,
+        6
+      ],
+      "type": "image",
+      "motion": "slow pull-out",
+      "scene": "Exodus east wind across a shallow lagoon, a dry strip of exposed ground.",
+      "prompt": "Wide shallow lagoon at dusk under a strong east wind, bands of exposed wet ground appearing between the water, grass bending in the wind, no people. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": {
+        "en": "Exodus 14:21–22",
+        "id": "Keluaran 14:21–22"
+      }
+    },
+    {
+      "beat": 5,
+      "paras": [
+        7,
+        8
+      ],
+      "type": "image",
+      "motion": "slow push-in",
+      "scene": "Wind setdown: a simple top-down schematic of wind pushing water and exposing a path. Labelled as simulation.",
+      "prompt": "Clean top-down schematic illustration of a shallow delta lagoon: arrows showing wind pushing water away, a pale strip of exposed ground, minimal flat graphic style on a dark background. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": {
+        "en": "Simulation",
+        "id": "Simulasi"
+      },
+      "card": {
+        "en": "Wind setdown, computer model",
+        "id": "Wind setdown, model komputer"
+      }
+    },
+    {
+      "beat": 6,
+      "paras": [
+        9
+      ],
+      "type": "image",
+      "motion": "slow pan left",
+      "scene": "Transition: a question about another possibility. Ancient Egyptian harbour at sunrise.",
+      "prompt": "Ancient Egyptian harbour on the Nile at sunrise, wooden hulls on the water, tall reed masts, warm light. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": null
+    },
+    {
+      "beat": 7,
+      "paras": [
+        10,
+        11
+      ],
+      "type": "image",
+      "motion": "slow push-in",
+      "scene": "Khufu boat: close-ups of wooden hull, rope and joinery. The boat is real but no rights-cleared photo is available here, so the image is a labelled reconstruction and is not presented as the boat itself.",
+      "prompt": "Close-up reconstruction of ancient Egyptian wooden boat planks and rope lashing, warm workshop light, shallow depth of field, no inscriptions. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": {
+        "en": "Illustrative reconstruction",
+        "id": "Rekonstruksi ilustratif"
+      },
+      "card": {
+        "en": "KHUFU'S BOAT — 4,500 YEARS AGO",
+        "id": "KAPAL KHUFU — 4.500 TAHUN"
+      }
+    },
+    {
+      "beat": 8,
+      "paras": [
+        12
+      ],
+      "type": "image",
+      "motion": "slow pan right",
+      "scene": "Technology for crossing water thousands of years ago: a shipwright workshop reconstruction.",
+      "prompt": "Ancient Egyptian shipwright workshop beside a river, half-built wooden hull on timber supports, tools on a bench. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": {
+        "en": "Illustrative reconstruction",
+        "id": "Rekonstruksi ilustratif"
+      },
+      "card": null
+    },
+    {
+      "beat": 9,
+      "paras": [
+        13,
+        14
+      ],
+      "type": "animation",
+      "motion": "ship wake moving",
+      "scene": "Ship analogy, storytelling-critical motion: a ship moves forward and water parts to both sides, the wake trails behind. Clearly hypothetical.",
+      "prompt": "Slow motion: a wooden ancient vessel moving forward across open water, bow wave splitting to both sides, a clean wake trailing behind, soft wind on the surface, no people in frame. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": {
+        "en": "Hypothetical comparison",
+        "id": "Perbandingan hipotetis"
+      },
+      "card": null,
+      "motion_reason": "Storytelling-critical ship wake (owner Doc: reserve paid motion for wind, moving water and ship wake)."
+    },
+    {
+      "beat": 10,
+      "paras": [
+        15,
+        16
+      ],
+      "type": "image",
+      "motion": "aerial pull-out",
+      "scene": "Aerial view of water displaced on both sides of a hull: the analogy, kept clearly hypothetical.",
+      "prompt": "Aerial view of a wooden vessel on calm water with displaced water pushed to both sides, bright sky, no people. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": {
+        "en": "Hypothetical comparison",
+        "id": "Perbandingan hipotetis"
+      },
+      "card": null
+    },
+    {
+      "beat": 11,
+      "paras": [
+        17
+      ],
+      "type": "image",
+      "motion": "slow push-in",
+      "scene": "Dry path detail: moving ship wake contrasted with dry ground, Quran 20:77 reference on its own.",
+      "prompt": "Split scene: moving water wake on one side, dry cracked ground on the other, dusk light, no people. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": {
+        "en": "Quran, Taha 20:77",
+        "id": "QS Taha 20:77"
+      }
+    },
+    {
+      "beat": 12,
+      "paras": [
+        18,
+        19
+      ],
+      "type": "image",
+      "motion": "slow pull-out",
+      "scene": "Closing alternatives: a dramatic sea corridor and wind, subtle continuous motion.",
+      "prompt": "Dramatic sea corridor at sunset, wind over the water, a narrow dry path between two calm sea walls, no people. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": null
+    },
+    {
+      "beat": 13,
+      "paras": [
+        20
+      ],
+      "type": "image",
+      "motion": "slow push-in with CTA hold",
+      "scene": "Closing: the final sea and ship comparison shot holds for the 3 s CTA after the spoken question.",
+      "prompt": "Final comparison still: a wooden ancient vessel on a calm sea corridor at golden hour, wind on the water, no people. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
+      "label": null,
+      "card": null
+    }
+  ],
+  "thumbnails": {
+    "concepts": {
+      "A": {
+        "text": {
+          "en": "MOSES PARTED THE SEA?",
+          "id": "MUSA MEMBELAH LAUT?"
+        },
+        "recommended": true,
+        "visual": "Divided sea scene with a dramatic wind-blown horizon, a single bold focal point in the lower half, no prophet.",
+        "prompt": "Divided sea scene with a dramatic wind-blown horizon, a single bold focal point in the lower half, no prophet. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans."
+      },
+      "B": {
+        "text": {
+          "en": "DID MOSES USE A SHIP?",
+          "id": "KAPAL NABI MUSA?"
+        },
+        "recommended": false,
+        "visual": "Striking ancient Egyptian wooden boat in the foreground with the divided-sea scene behind it. A question, not a claim.",
+        "prompt": "Striking ancient Egyptian wooden boat in the foreground with the divided-sea scene behind it. A question, not a claim. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans."
+      }
+    },
+    "render_text_from": "concept A text; concept B is the alternative"
+  },
+  "evidence_boundary": {
+    "en": "The Khufu boat shows ancient shipbuilding capability, not that Moses used a vessel. The wind setdown model does not establish how the event occurred.",
+    "id": "Perahu Khufu menunjukkan kemampuan membuat kapal kuno, bukan bukti bahwa Musa menggunakan kapal. Model wind setdown tidak membuktikan bagaimana peristiwa itu terjadi."
+  },
+  "references": [
+    "Quran, Ash-Shu'ara 26:63 — https://quran.com/ash-shuara/63?translations=20",
+    "Quran, Taha 20:77 — https://quran.com/taha/77?translations=20",
+    "Old Testament, Exodus 14:21–22 — https://www.biblegateway.com/passage/?search=Exodus+14%3A21-22&version=NABRE%3BESV",
+    "Drews & Han (2010), Dynamics of Wind Setdown at Suez and the Eastern Nile Delta, PLOS ONE, DOI 10.1371/journal.pone.0012481 — https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0012481",
+    "UCAR/NCAR, computer modelling of wind-driven exposure of land (not confirmation of the biblical event) — https://news.ucar.edu/2663/parting-waters-computer-modeling-applies-physics-red-sea-escape-route",
+    "Grand Egyptian Museum, Khufu's Boats Museum — https://gem.eg/en/collection/khufus-boats-museum/"
+  ],
+  "shared_assets": true,
+  "publishing": "disabled",
+  "style_suffix": " Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans."
+}

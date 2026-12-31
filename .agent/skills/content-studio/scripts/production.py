@@ -305,8 +305,9 @@ def paid_asset(conn, job_id: int, *, kind: str, provider: str, model: str, param
         conn.execute('INSERT INTO asset(cache_key, job_id, kind, provider, model, params_json, path, status, created_at, updated_at) '
                      'VALUES (?,?,?,?,?,?,?,?,?,?)', (key, job_id, kind, provider, model, json.dumps(params, ensure_ascii=False),
                                                         str(path), 'pending', ts, ts))
-    res = budget.reserve(conn, provider=provider, amount_idr=est_idr, job_id=job_id,
-                         job_cap_idr=config.get_float('PILOT_BUDGET_IDR'))
+    cap_row = conn.execute('SELECT budget_cap_idr FROM job WHERE id=?', (job_id,)).fetchone()
+    job_cap = float(cap_row[0]) if cap_row and cap_row[0] else config.get_float('PILOT_BUDGET_IDR')
+    res = budget.reserve(conn, provider=provider, amount_idr=est_idr, job_id=job_id, job_cap_idr=job_cap)
     try:
         data, meta = produce(key)
     except Exception:

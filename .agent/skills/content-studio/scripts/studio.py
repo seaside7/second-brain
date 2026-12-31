@@ -467,6 +467,26 @@ VPS_REPO = '/home/ubuntu/projects/second-brain'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
 
+def cmd_episode(a) -> int:
+    """Generic episode engine (any episode with a Doc and episodes/<CODE>/plan.json)."""
+    import episode_engine as EE
+    conn = schema.open_db()
+    try:
+        plan = EE.load_plan(a.code)
+        script = EE.fetch_script(a.code)
+        if a.action == 'gate1':
+            res = EE.gate1(conn, plan, script, send=a.send)
+            print(json.dumps({k: v for k, v in res.items() if k != 'reuse'}, indent=1, ensure_ascii=False, default=str))
+            print('Gate 1 sent to Telegram.' if res.get('sent') else 'dry run: nothing sent, nothing generated.')
+            return 0
+        summary = EE.run(conn, plan, script)
+        print(json.dumps(summary, indent=1, ensure_ascii=False, default=str))
+        return 0
+    except EE.EngineError as e:
+        print(f'STOPPED: {e}')
+        return 2
+
+
 def cmd_analytics(a) -> int:
     """YouTube analytics, phase F1. stats (every 6 h) | reports (daily 06:00 WIB) | sync-all | prune |
     manual-set (Earn-tab figures typed from YouTube Studio) | purge (one channel's API data) | status. Read-only on YouTube."""
@@ -583,6 +603,10 @@ def main(argv=None) -> int:
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
+    ep = sub.add_parser('episode', help='generic episode engine: gate1 <CODE> [--send] | run <CODE>')
+    ep.add_argument('action', choices=['gate1', 'run'])
+    ep.add_argument('code')
+    ep.add_argument('--send', action='store_true', help='gate1: open Gate 1 and send it to Telegram')
     an = sub.add_parser('analytics')
     an.add_argument('action', choices=['auth', 'stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge', 'status'])
     an.add_argument('--channel', choices=['yt_en', 'yt_id'])
@@ -620,7 +644,7 @@ def main(argv=None) -> int:
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
             'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot, 'analytics': cmd_analytics,
             'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library,
-            'revise': cmd_revise, 'youtube': cmd_youtube}[a.cmd](a)
+            'revise': cmd_revise, 'youtube': cmd_youtube, 'episode': cmd_episode}[a.cmd](a)
 
 
 if __name__ == '__main__':
