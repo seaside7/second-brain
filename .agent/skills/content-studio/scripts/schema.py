@@ -186,6 +186,26 @@ CREATE TABLE IF NOT EXISTS asset (
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS publication (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id          INTEGER,
+    episode         TEXT NOT NULL,
+    language        TEXT NOT NULL,
+    channel_key     TEXT NOT NULL,
+    channel_id      TEXT,
+    file_path       TEXT NOT NULL,
+    file_sha256     TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,   -- episode:lang:file-sha: one upload per exact file
+    state           TEXT NOT NULL,          -- uploading / uploaded / verified / verify_failed / failed
+    video_id        TEXT,
+    privacy         TEXT,
+    thumbnail_state TEXT,
+    captions_state  TEXT,
+    response_json   TEXT,
+    verification_json TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS image_library (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     path         TEXT NOT NULL UNIQUE,  -- local file on the Windows PC

@@ -128,6 +128,18 @@ def _aggregate(rows) -> dict:
     return out
 
 
+def publications(conn, code: str | None = None) -> list[dict]:
+    """Upload status per language (private test uploads included). Old snapshots without the table -> []."""
+    try:
+        q = ('SELECT p.episode, p.language, p.channel_key, c.display_name AS channel, p.video_id, p.state, p.privacy, '
+             'p.thumbnail_state, p.captions_state, p.updated_at FROM publication p LEFT JOIN channel c ON c.key=p.channel_key')
+        rows = conn.execute(q + (' WHERE p.episode=?' if code else '') + ' ORDER BY p.id', (code,) if code else ()).fetchall()
+    except sqlite3.Error:
+        return []
+    return [{**dict(r), 'link': f'https://youtu.be/{r["video_id"]}' if r['video_id'] else None,
+             'studio': f'https://studio.youtube.com/video/{r["video_id"]}/edit' if r['video_id'] else None} for r in rows]
+
+
 def summary(conn) -> dict:
     rows = conn.execute(_EVENTS + ' ORDER BY u.id').fetchall()
     episodes = {}
@@ -142,7 +154,7 @@ def summary(conn) -> dict:
     for ep in sorted(set(episodes) | set(job_map)):
         agg = _aggregate(episodes.get(ep, []))
         agg['by_stage_model'] = agg['by_stage_model'][:6]
-        out.append({'episode': ep, 'jobs': job_map.get(ep, []), **agg})
+        out.append({'episode': ep, 'jobs': job_map.get(ep, []), 'publications': publications(conn, ep), **agg})
     month = datetime.now(timezone.utc).strftime('%Y-%m')
     spent_month = sum(float(r['cost_idr'] or 0) for r in rows if (r['created_at'] or '').startswith(month))
     caps = _caps()
@@ -161,6 +173,7 @@ def episode(conn, code: str) -> dict:
         per_job[r['job_id']] = per_job.get(r['job_id'], 0.0) + float(r['cost_idr'] or 0)
     return {'episode': code, **agg,
             'jobs': [{**dict(j), 'cost_idr': round(per_job.get(j['id'], 0.0), 2)} for j in jobs],
+            'publications': publications(conn, code),
             'caps': _caps()}
 
 

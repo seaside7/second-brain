@@ -71,6 +71,16 @@ window.Tabs.content = (() => {
     </table></div>`;
   }
 
+  function pubs(list) {
+    if (!list || !list.length) return '';
+    return `<div class="ct-tbl"><h4>Uploads (YouTube)</h4><table>
+      <thead><tr><th>Lang</th><th>Channel</th><th>Video</th><th>Privacy</th><th>State</th><th>Thumbnail</th><th>Captions</th></tr></thead>
+      <tbody>${list.map(p => `<tr><td>${esc(String(p.language || '').toUpperCase())}</td><td>${esc(p.channel || p.channel_key)}</td>
+        <td>${p.link ? `<a href="${esc(p.studio)}" target="_blank" rel="noopener">${esc(p.video_id)}</a>` : '-'}</td>
+        <td>${esc(p.privacy || '-')}</td><td>${esc(p.state)}</td><td>${esc(String(p.thumbnail_state || '-').slice(0, 40))}</td>
+        <td>${esc(String(p.captions_state || '-').slice(0, 30))}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
   function episodeCard(ep, caps) {
     const open = state.open === ep.episode;
     const d = open ? (state.detail[ep.episode] || ep) : ep;
@@ -94,6 +104,7 @@ window.Tabs.content = (() => {
           ${cap ? `<div class="ct-row"><span>Per-episode production cap</span><span>${rp(cap)}</span></div>` : ''}
           ${(d.jobs || []).length ? `<h4 style="margin-top:12px">Jobs</h4>${d.jobs.map(j => `<div class="ct-row"><span class="lbl">#${esc(j.id)} ${esc(j.state)}</span><span>${j.cost_idr != null ? rp(j.cost_idr) : ''}</span></div>`).join('')}` : ''}
         </div>
+        ${pubs(d.publications)}
         <div><h4>By phase</h4>${rows(d.by_phase)}</div>
         <div><h4>By provider</h4>${rows(d.by_provider)}</div>
         ${stageTable(d.by_stage_model)}

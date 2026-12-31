@@ -433,6 +433,35 @@ def cmd_revise(a) -> int:
     return 0
 
 
+def cmd_youtube(a) -> int:
+    """YouTube: auth <yt_en|yt_id> | upload (EP001 rev 2, private only) | status. Never publishes."""
+    import youtube as Y
+    conn = schema.open_db()
+    if a.action == 'auth':
+        try:
+            r = Y.authorize(conn, a.channel)
+        except Y.YouTubeError as e:
+            print(f'STOPPED: {e}')
+            return 2
+        print(json.dumps(r, indent=1))
+        return 0
+    if a.action == 'status':
+        for r in conn.execute('SELECT channel_key, language, video_id, state, privacy, thumbnail_state, captions_state, updated_at '
+                              'FROM publication ORDER BY id'):
+            print(dict(r))
+        for r in conn.execute("SELECT key, display_name, external_id, token_ref FROM channel"):
+            print(dict(r), '| token file present:', Y.token_path(r['key']).exists())
+        return 0
+    import youtube_publish as YP
+    try:
+        res = YP.upload_ep001_private(conn)
+    except (Y.YouTubeError, YP.P.StopRun) as e:
+        print(f'STOPPED: {e}')
+        return 2
+    print(json.dumps(res, indent=1, default=str))
+    return 0
+
+
 VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
@@ -480,6 +509,9 @@ def main(argv=None) -> int:
     lb.add_argument('query', nargs='?', default='')
     lb.add_argument('--episode', default='EP001')
     lb.add_argument('--beat', default=None)
+    yt = sub.add_parser('youtube')
+    yt.add_argument('action', choices=['auth', 'upload', 'status'])
+    yt.add_argument('channel', nargs='?', choices=['yt_en', 'yt_id'])
     rv = sub.add_parser('revise')
     rv.add_argument('--wait', type=float, default=30.0)
     rv.add_argument('--no-send', action='store_true')
@@ -502,7 +534,7 @@ def main(argv=None) -> int:
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
             'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot,
             'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library,
-            'revise': cmd_revise}[a.cmd](a)
+            'revise': cmd_revise, 'youtube': cmd_youtube}[a.cmd](a)
 
 
 if __name__ == '__main__':
