@@ -9,6 +9,7 @@ deny-by-default) and samudera mode is refused.
 
 GET /api/content-tracker/summary
 GET /api/content-tracker/episode?code=EP001
+GET /api/content-tracker/analytics?channel=all|yt_en|yt_id&episode=all|EP001  (phase F1, YouTube analytics)
 """
 from __future__ import annotations
 
@@ -177,6 +178,156 @@ def episode(conn, code: str) -> dict:
             'caps': _caps()}
 
 
+YPP_DEFAULTS = {'YPP_SUBSCRIBERS_MIN': 1000.0, 'YPP_WATCH_HOURS_MIN': 4000.0, 'YPP_WATCH_WINDOW_DAYS': 365.0,
+                'YPP_POLICY_LABEL': 'Current published thresholds (to confirm for Feb 2027 policy)'}
+MANUAL_LABELS = {'qualified_views': 'Qualified views (Earn tab)', 'watch_hours_12m': 'Watch hours, 12 months (Earn tab)',
+                 'subscribers': 'Subscribers (YouTube Studio)'}
+ANALYTICS_LIVE = ('uploaded', 'verified')
+
+
+def _ypp() -> dict:
+    """YPP reference thresholds from token.env (YPP_*), read like the budget caps. Never secrets."""
+    cfg = dict(YPP_DEFAULTS)
+    try:
+        for line in TOKEN_ENV.read_text(encoding='utf-8').splitlines():
+            k, _, v = line.partition('=')
+            k = k.strip()
+            if k in cfg and v.strip():
+                cfg[k] = v.strip().strip('"\'') if k == 'YPP_POLICY_LABEL' else float(v.strip().strip('"\''))
+    except (OSError, ValueError):
+        pass
+    return {'subscribers_min': cfg['YPP_SUBSCRIBERS_MIN'], 'watch_hours_min': cfg['YPP_WATCH_HOURS_MIN'],
+            'window_days': int(cfg['YPP_WATCH_WINDOW_DAYS']), 'label': cfg['YPP_POLICY_LABEL']}
+
+
+def _env_number(name: str, default: float) -> float:
+    """One numeric setting from token.env (never secrets); falls back to the default."""
+    try:
+        for line in TOKEN_ENV.read_text(encoding='utf-8').splitlines():
+            k, _, v = line.partition('=')
+            if k.strip() == name and v.strip():
+                return float(v.strip().strip('"\''))
+    except (OSError, ValueError):
+        pass
+    return default
+
+
+def _metrics(rows) -> dict:
+    return {r['metric']: r['value'] for r in rows}
+
+
+def _report_rows(conn, channel_key, video_id, report):
+    if video_id is None:
+        return conn.execute('SELECT dim_value, metric, value, window_start, window_end, fetched_at FROM yt_report '
+                            'WHERE channel_key=? AND video_id IS NULL AND report=?', (channel_key, report)).fetchall()
+    return conn.execute('SELECT dim_value, metric, value, window_start, window_end, fetched_at FROM yt_report '
+                        'WHERE channel_key=? AND video_id=? AND report=?', (channel_key, video_id, report)).fetchall()
+
+
+def _video_block(conn, v) -> dict:
+    vid = v['video_id']
+    stats = conn.execute('SELECT views, likes, comments, privacy, taken_at FROM yt_stats WHERE video_id=? '
+                         'ORDER BY taken_at DESC LIMIT 1', (vid,)).fetchone()
+    totals = _report_rows(conn, v['channel_key'], vid, 'totals')
+    tot = _metrics(totals)
+    window = (totals[0]['window_start'], totals[0]['window_end']) if totals else (None, None)
+    daily = {}
+    for r in _report_rows(conn, v['channel_key'], vid, 'daily'):
+        daily.setdefault(r['dim_value'], {})[r['metric']] = r['value']
+    countries, traffic = {}, {}
+    for rep, bucket in (('country', countries), ('traffic', traffic)):
+        for r in _report_rows(conn, v['channel_key'], vid, rep):
+            bucket.setdefault(r['dim_value'], {})[r['metric']] = r['value']
+    retention = []
+    for r in _report_rows(conn, v['channel_key'], vid, 'retention'):
+        if r['metric'] != 'audienceWatchRatio':
+            continue
+        try:
+            retention.append((float(r['dim_value']), r['value']))   # elapsedVideoTimeRatio: 0..1
+        except (TypeError, ValueError):
+            continue
+    retention.sort()
+    fetched = [r['fetched_at'] for r in _report_rows(conn, v['channel_key'], vid, 'totals')]
+    return {
+        'episode': v['episode'], 'language': v['language'], 'channel_key': v['channel_key'], 'channel': v['channel'],
+        'video_id': vid, 'link': f'https://youtu.be/{vid}', 'studio': f'https://studio.youtube.com/video/{vid}/analytics',
+        'privacy_api': stats['privacy'] if stats else None,
+        'stats': dict(stats) if stats else None,
+        'totals': tot, 'window': {'start': window[0], 'end': window[1]},
+        'daily': [{'day': d, **vals} for d, vals in sorted(daily.items())],
+        'countries': sorted(({'country': k, **v2} for k, v2 in countries.items()),
+                            key=lambda x: -(x.get('views') or 0))[:10],
+        'traffic': sorted(({'source': k, **v2} for k, v2 in traffic.items()), key=lambda x: -(x.get('views') or 0)),
+        'retention': [{'ratio': a, 'watch': b} for a, b in retention],
+        'fetched_at': max(fetched) if fetched else None,
+    }
+
+
+def _channel_block(conn, key: str, name: str) -> dict:
+    manual = {}
+    for r in conn.execute('SELECT metric, value, as_of, note, entered_at FROM yt_manual WHERE channel_key=? '
+                          'ORDER BY id DESC', (key,)):
+        manual.setdefault(r['metric'], dict(r))            # newest first: keep the latest per metric
+    daily = {}
+    for r in _report_rows(conn, key, None, 'channel_daily'):
+        daily.setdefault(r['dim_value'], {})[r['metric']] = r['value']
+    ypp_rows = _report_rows(conn, key, None, 'channel_ypp_window')
+    ypp = _metrics(ypp_rows)
+    return {
+        'channel_key': key, 'name': name,
+        'totals': _metrics(_report_rows(conn, key, None, 'channel_totals')),
+        'daily': [{'day': d, **vals} for d, vals in sorted(daily.items())],
+        'ypp_window': {'api': ypp, 'start': ypp_rows[0]['window_start'] if ypp_rows else None,
+                       'end': ypp_rows[0]['window_end'] if ypp_rows else None},
+        'manual': {m: {**manual[m], 'label': MANUAL_LABELS.get(m, m)} for m in manual},
+    }
+
+
+def _freshness(conn) -> dict:
+    out = {}
+    for r in conn.execute("SELECT kind, channel_key, finished_at, status FROM yt_sync_run WHERE id IN "
+                          "(SELECT MAX(id) FROM yt_sync_run WHERE kind IN ('stats','reports') GROUP BY kind, channel_key)"):
+        out.setdefault(r['kind'], []).append(dict(r))
+    last_stats = conn.execute('SELECT MAX(taken_at) FROM yt_stats').fetchone()[0]
+    return {'runs': out, 'stats_taken_at': last_stats}
+
+
+def analytics(conn, channel: str | None, episode: str | None) -> dict:
+    """Phase F1 YouTube analytics for the owner. Values are shown as the API reports them; manual figures carry their
+    as-of date; nothing here is a derived YouTube metric. Costs come from the production ledger, not YouTube."""
+    chans = [dict(r) for r in conn.execute('SELECT key, display_name, language, external_id FROM channel ORDER BY key')]
+    names = {c['key']: c['display_name'] for c in chans}
+    base = ("SELECT p.episode, p.language, p.channel_key, p.video_id, c.display_name AS channel FROM publication p "
+            "LEFT JOIN channel c ON c.key=p.channel_key WHERE p.video_id IS NOT NULL AND p.state IN ('uploaded','verified')")
+    all_vids = [dict(r) for r in conn.execute(base + ' ORDER BY p.id')]
+    sel = [v for v in all_vids if (channel in (None, '', 'all') or v['channel_key'] == channel)
+           and (episode in (None, '', 'all') or v['episode'] == episode)]
+    chan_keys = sorted({v['channel_key'] for v in sel}) if channel in (None, '', 'all') else [channel]
+    cost_rows = conn.execute(_EVENTS + ' ORDER BY u.id').fetchall()
+    costs = {}
+    for ep in sorted({v['episode'] for v in sel} if episode in (None, '', 'all') else {episode}):
+        costs[ep] = _aggregate([r for r in cost_rows if r['episode'] == ep])
+        costs[ep].pop('by_stage_model', None)
+    return {
+        'channels': [{'key': c['key'], 'name': c['display_name'], 'language': c['language']} for c in chans],
+        'episodes': sorted({v['episode'] for v in all_vids}),
+        'filter': {'channel': channel or 'all', 'episode': episode or 'all'},
+        'videos': [_video_block(conn, v) for v in sel],
+        'channels_detail': [_channel_block(conn, k, names.get(k, k)) for k in chan_keys if k in names],
+        'ypp': _ypp(),
+        'retention_days': _env_number('YT_API_RETENTION_DAYS', 30),
+        'costs': costs,
+        'freshness': _freshness(conn),
+        'attribution': {
+            'statistics': 'YouTube Data API, every 6 hours (views, likes, comments, privacy).',
+            'reports': 'YouTube Analytics API, daily at 06:00 WIB; daily series re-pulls the last 7 days; data ends 2 days before.',
+            'manual': 'Typed by the owner from YouTube Studio (Earn tab or Studio), with the date shown there.',
+            'costs': 'Production cost from the content studio ledger (provider usage priced in config). Not YouTube data.',
+        },
+        'db_updated_at': datetime.fromtimestamp(DB_PATH.stat().st_mtime, timezone.utc).isoformat(),
+    }
+
+
 def route_get(handler) -> None:
     if getattr(handler, 'ws', None) == 'samudera':
         _err(handler, 403, 'Not available in samudera mode')
@@ -192,6 +343,8 @@ def route_get(handler) -> None:
             return
         if path == '/api/content-tracker/summary':
             _ok(handler, summary(conn))
+        elif path == '/api/content-tracker/analytics':
+            _ok(handler, analytics(conn, (qs.get('channel') or 'all').strip(), (qs.get('episode') or 'all').strip()))
         elif path == '/api/content-tracker/episode':
             code = (qs.get('code') or '').strip()
             if not code or len(code) > 40:

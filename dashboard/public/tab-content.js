@@ -1,10 +1,13 @@
 /* ═══════════════════════════════════════════════════════════════════
    tab-content.js - Content Tracker (personal, owner only)
 
-   Cost breakdown per episode from the AI Content Studio database:
-   total vs monthly / per-episode caps, by phase, by provider, and by
-   stage + model (calls, tokens, web searches, estimated vs actual).
-   Read-only. Data: GET /api/content-tracker/summary, /episode?code=
+   Two views in one tab:
+   - Costs: cost breakdown per episode from the AI Content Studio database
+     (total vs monthly / per-episode caps, by phase, by provider, by stage + model).
+   - Analytics (phase F1): YouTube performance for both channels with channel and
+     episode filters. API values are shown as reported; owner-entered Earn-tab
+     figures carry their as-of date; production costs are labelled as such.
+   Read-only. Data: GET /api/content-tracker/summary, /episode?code=, /analytics?channel=&episode=
    ═══════════════════════════════════════════════════════════════════ */
 'use strict';
 
@@ -14,14 +17,17 @@ window.Tabs.content = (() => {
   const esc = s => U.esc(String(s == null ? '' : s));
   const rp = n => 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   const num = n => (Number(n) || 0).toLocaleString('id-ID');
-  const state = { data: null, open: null, detail: {}, err: null };
+  const dur = s => { const t = Math.round(Number(s) || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  const hours = min => ((Number(min) || 0) / 60).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' h';
+  const state = { data: null, open: null, detail: {}, err: null, view: 'costs',
+                  an: null, anErr: null, anFilter: { channel: 'all', episode: 'all' } };
 
   const CSS = `
   .ct-wrap{display:flex;flex-direction:column;gap:16px;max-width:1100px}
   .ct-head{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
   .ct-tile{flex:1 1 200px;background:var(--bg-card);border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow-card)}
   .ct-tile .k{font-size:12px;color:var(--text-muted,#667085);text-transform:uppercase;letter-spacing:.04em}
-  .ct-tile .v{font-size:22px;font-weight:650;margin-top:4px}
+  .ct-tile .v{font-size:22px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums}
   .ct-tile .s{font-size:12px;color:var(--text-muted,#667085);margin-top:2px}
   .ct-bar{height:6px;border-radius:4px;background:var(--bg-card-hover,#f2f4f7);overflow:hidden;margin-top:8px}
   .ct-bar>span{display:block;height:100%;background:var(--accent,#3b82f6)}
@@ -44,13 +50,34 @@ window.Tabs.content = (() => {
   .ct-tbl th{color:var(--text-muted,#667085);font-weight:600}
   .ct-chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:var(--bg-card-hover,#f2f4f7);margin-left:6px}
   .ct-note{font-size:12px;color:var(--text-muted,#667085)}
-  .ct-empty{padding:28px;text-align:center;color:var(--text-muted,#667085)}`;
+  .ct-empty{padding:28px;text-align:center;color:var(--text-muted,#667085)}
+  .ct-seg{display:inline-flex;gap:4px;background:var(--bg-card-hover,#f2f4f7);border-radius:10px;padding:3px;align-self:flex-start}
+  .ct-seg button{all:unset;cursor:pointer;padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;color:var(--text-muted,#667085)}
+  .ct-seg button[aria-selected="true"]{background:var(--bg-card);color:inherit;box-shadow:var(--shadow-card)}
+  .ct-seg button:focus-visible{outline:2px solid var(--accent,#3b82f6)}
+  .ct-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+  .ct-filters label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-muted,#667085)}
+  .ct-filters select{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--border,#d0d5dd);background:var(--bg-card);color:inherit;min-width:180px}
+  .ct-card{background:var(--bg-card);border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:16px;box-shadow:var(--shadow-card);display:flex;flex-direction:column;gap:14px}
+  .ct-card h3{margin:0;font-size:16px}
+  .ct-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+  .ct-kpi{background:var(--bg-card-hover,#f9fafb);border-radius:10px;padding:10px 12px}
+  .ct-kpi .k{font-size:11px;color:var(--text-muted,#667085);text-transform:uppercase;letter-spacing:.04em}
+  .ct-kpi .v{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:2px}
+  .ct-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .ct-chart h4{margin:0 0 6px;font-size:13px;color:var(--text-muted,#667085);font-weight:600}
+  .ct-chart svg{width:100%;height:auto;display:block}
+  .ct-src{font-size:11.5px;color:var(--text-muted,#667085);border-left:3px solid var(--border,#d0d5dd);padding-left:8px}
+  .ct-ypp .ct-prog{height:8px;border-radius:4px;background:var(--bg-card-hover,#f2f4f7);overflow:hidden;margin:4px 0 2px}
+  .ct-ypp .ct-prog>span{display:block;height:100%;background:var(--accent,#3b82f6)}
+  .ct-link{color:var(--accent,#3b82f6);text-decoration:none}
+  @media (max-width:600px){.ct-filters select{min-width:0;width:100%}.ct-kpi .v{font-size:16px}}`;
 
   function barClass(p) { return p >= 100 ? 'crit' : p >= 80 ? 'warn' : ''; }
 
-  function tile(k, v, s, pct) {
-    const bar = pct == null ? '' :
-      `<div class="ct-bar ${barClass(pct)}" role="img" aria-label="${Math.round(pct)}% used"><span style="width:${Math.min(100, pct)}%"></span></div>`;
+  function tile(k, v, s, p) {
+    const bar = p == null ? '' :
+      `<div class="ct-bar ${barClass(p)}" role="img" aria-label="${Math.round(p)}% used"><span style="width:${Math.min(100, p)}%"></span></div>`;
     return `<div class="ct-tile"><div class="k">${esc(k)}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}${bar}</div>`;
   }
 
@@ -112,17 +139,17 @@ window.Tabs.content = (() => {
     </div>`;
   }
 
-  function render(root) {
-    if (state.err) { root.innerHTML = `<div class="ct-empty">Could not load costs: ${esc(state.err)}</div>`; return; }
+  function costsHTML() {
+    if (state.err) return `<div class="ct-empty">Could not load costs: ${esc(state.err)}</div>`;
     const d = state.data;
-    if (!d) { root.innerHTML = '<div class="ct-empty">Loading…</div>'; return; }
+    if (!d) return '<div class="ct-empty">Loading…</div>';
     const caps = d.caps || {};
     const monthCap = caps.MAX_MONTHLY_BUDGET_IDR || 0;
-    const pct = monthCap ? (d.spent_month_idr || 0) / monthCap * 100 : null;
+    const pctUsed = monthCap ? (d.spent_month_idr || 0) / monthCap * 100 : null;
     const total = (d.episodes || []).reduce((a, e) => a + (e.total_idr || 0), 0);
-    root.innerHTML = `<style>${CSS}</style><div class="ct-wrap">
+    return `<div class="ct-wrap">
       <div class="ct-head">
-        ${tile('This month', rp(d.spent_month_idr), monthCap ? `of ${rp(monthCap)} ceiling (${d.month || ''})` : '', pct)}
+        ${tile('This month', rp(d.spent_month_idr), monthCap ? `of ${rp(monthCap)} ceiling (${d.month || ''})` : '', pctUsed)}
         ${tile('All episodes', rp(total), `${(d.episodes || []).length} episode${(d.episodes || []).length === 1 ? '' : 's'}`)}
         ${tile('Per-episode cap', rp(caps.MAX_JOB_COST_IDR), 'production ceiling, not a target')}
       </div>
@@ -131,7 +158,182 @@ window.Tabs.content = (() => {
       <div class="ct-note">Costs come from provider usage (tokens, characters, seconds, images) priced in config; rows marked est. had no usage report.
         Data updated ${esc(String(d.db_updated_at || '').replace('T', ' ').slice(0, 16))} UTC.</div>
     </div>`;
+  }
+
+  /* ── Analytics (phase F1) ───────────────────────────────────────────── */
+  function bars(points, label) {
+    if (!points.length) return '<div class="ct-note">No daily data yet.</div>';
+    const W = 520, H = 130, pad = 22;
+    const max = Math.max(1, ...points.map(p => p.v));
+    const bw = (W - pad) / points.length;
+    const body = points.map((p, i) => {
+      const h = (p.v / max) * (H - pad - 10);
+      const x = pad + i * bw + bw * 0.15, y = H - pad - h;
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" fill="var(--accent,#3b82f6)"><title>${esc(p.l)}: ${num(p.v)}</title></rect>`;
+    }).join('');
+    const first = points[0].l, last = points[points.length - 1].l;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${body}
+      <text x="${pad}" y="${H - 4}" font-size="11" fill="var(--text-muted,#667085)">${esc(first)}</text>
+      <text x="${W}" y="${H - 4}" font-size="11" text-anchor="end" fill="var(--text-muted,#667085)">${esc(last)}</text>
+      <text x="0" y="12" font-size="11" fill="var(--text-muted,#667085)">${num(max)}</text></svg>`;
+  }
+
+  function retentionChart(points) {
+    if (!points.length) return '<div class="ct-note">Retention curve not available yet.</div>';
+    const W = 520, H = 150, pad = 26;
+    const x = r => pad + r * (W - pad - 6), y = v => H - pad - Math.min(1, Math.max(0, v)) * (H - pad - 10);
+    const line = points.map(p => `${x(p.ratio).toFixed(1)},${y(p.watch).toFixed(1)}`).join(' ');
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Audience retention curve">
+      <line x1="${pad}" y1="${y(0)}" x2="${W}" y2="${y(0)}" stroke="var(--border,#d0d5dd)"/>
+      <line x1="${pad}" y1="${y(0.5)}" x2="${W}" y2="${y(0.5)}" stroke="var(--border,#eaecf0)" stroke-dasharray="3 3"/>
+      <polyline points="${line}" fill="none" stroke="var(--accent,#3b82f6)" stroke-width="2"/>
+      <text x="${pad}" y="${H - 6}" font-size="11" fill="var(--text-muted,#667085)">0%</text>
+      <text x="${W}" y="${H - 6}" font-size="11" text-anchor="end" fill="var(--text-muted,#667085)">end of video</text>
+      <text x="0" y="${y(0.5) + 4}" font-size="11" fill="var(--text-muted,#667085)">50%</text></svg>
+      <div class="ct-note">Share of the audience still watching at each point of the video (API audienceWatchRatio).</div>`;
+  }
+
+  function table(title, cols, rowsList) {
+    if (!rowsList.length) return `<div><h4>${esc(title)}</h4><div class="ct-note">No data yet.</div></div>`;
+    return `<div><h4>${esc(title)}</h4><div class="ct-tbl" style="grid-column:auto"><table>
+      <thead><tr>${cols.map(c => `<th>${esc(c.h)}</th>`).join('')}</tr></thead>
+      <tbody>${rowsList.map(r => `<tr>${cols.map(c => `<td>${esc(c.f(r))}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div></div>`;
+  }
+
+  function videoCard(v) {
+    const s = v.stats || {}, t = v.totals || {};
+    const kpi = (k, val) => `<div class="ct-kpi"><div class="k">${esc(k)}</div><div class="v">${val}</div></div>`;
+    const has = Object.keys(t).length > 0;
+    const kpis = has ? [
+      kpi('Views (Analytics)', num(t.views)),
+      kpi('Engaged views', t.engagedViews == null ? 'n/a' : num(t.engagedViews)),
+      kpi('Watch time', hours(t.estimatedMinutesWatched)),
+      kpi('Avg view duration', dur(t.averageViewDuration)),
+      kpi('Avg % viewed', t.averageViewPercentage == null ? 'n/a' : (Number(t.averageViewPercentage)).toFixed(1) + '%'),
+      kpi('Likes', num(t.likes)), kpi('Comments', num(t.comments)), kpi('Shares', num(t.shares)),
+      kpi('Subscribers gained', num(t.subscribersGained)), kpi('Subscribers lost', num(t.subscribersLost)),
+    ].join('') : '';
+    const daily = v.daily.map(d => ({ l: d.day.slice(5), v: d.views || 0 }));
+    const geo = table('Audience geography (top 10)', [{ h: 'Country', f: r => r.country }, { h: 'Views', f: r => num(r.views) },
+      { h: 'Watch time', f: r => hours(r.estimatedMinutesWatched) }], v.countries);
+    const traffic = table('Traffic sources', [{ h: 'Source', f: r => r.source }, { h: 'Views', f: r => num(r.views) },
+      { h: 'Watch time', f: r => hours(r.estimatedMinutesWatched) }], v.traffic);
+    const window = v.window && v.window.start ? `Analytics window ${v.window.start} to ${v.window.end}` : 'Analytics window not synced yet';
+    return `<div class="ct-card">
+      <h3>${esc(v.episode)} &middot; ${esc(String(v.language || '').toUpperCase())} &middot; ${esc(v.channel || v.channel_key)}
+        <a class="ct-link" href="${esc(v.link)}" target="_blank" rel="noopener" style="font-size:12px;font-weight:500">watch</a>
+        <a class="ct-link" href="${esc(v.studio)}" target="_blank" rel="noopener" style="font-size:12px;font-weight:500">Studio analytics</a></h3>
+      <div class="ct-src">Privacy as last read from the API: <strong>${esc(v.privacy_api || 'unknown')}</strong>.
+        Statistics: YouTube Data API${v.stats ? `, taken ${esc(String(v.stats.taken_at || '').replace('T', ' ').slice(0, 16))} UTC` : ' (not synced yet)'}.
+        ${esc(window)} (YouTube Analytics API).</div>
+      ${has ? `<div class="ct-kpis">${kpis}</div>` : '<div class="ct-note">No Analytics report yet. It appears after the first daily report.</div>'}
+      ${s.views != null ? `<div class="ct-note">Public view count from the Data API: ${num(s.views)} (likes ${num(s.likes)}, comments ${num(s.comments)}).</div>` : ''}
+      <div class="ct-grid2">
+        <div class="ct-chart"><h4>Daily views, stored days</h4>${bars(daily, 'Daily views')}</div>
+        <div class="ct-chart"><h4>Audience retention</h4>${retentionChart(v.retention)}</div>
+      </div>
+      <div class="ct-grid2">${geo}${traffic}</div>
+    </div>`;
+  }
+
+  function yppPanel(c) {
+    const y = c.ypp_window || {};
+    const cfg = state.data_ypp || {};
+    const api = y.api || {};
+    const subsMin = cfg.subscribers_min, hoursMin = cfg.watch_hours_min;
+    const manual = c.manual || {};
+    const prog = (val, min) => (val == null || !min) ? '' :
+      `<div class="ct-prog" role="img" aria-label="${Math.min(100, Math.round(val / min * 100))}% of threshold"><span style="width:${Math.min(100, val / min * 100)}%"></span></div>`;
+    const manRow = (key, min, fmt) => {
+      const m = manual[key];
+      if (!m) return `<div class="ct-row"><span class="lbl">${esc(key === 'subscribers' ? 'Subscribers' : 'Watch hours, 12 months')}</span><span>not entered</span></div>`;
+      return `<div class="ct-row"><span class="lbl">${esc(m.label)} <span class="ct-chip">as of ${esc(m.as_of)}</span></span><span>${fmt(m.value)} / ${fmt(min)}</span></div>${prog(m.value, min)}`;
+    };
+    return `<div class="ct-ypp"><h4>YouTube Partner Program (${esc(cfg.label || '')})</h4>
+      ${manRow('subscribers', subsMin, v => num(v))}
+      ${manRow('watch_hours_12m', hoursMin, v => num(v) + ' h')}
+      <div class="ct-src" style="margin-top:8px">Owner-entered figures from YouTube Studio, with the date shown there. These are the figures to rely on.</div>
+      <div class="ct-row" style="margin-top:8px"><span class="lbl">API watch time, last ${esc(cfg.window_days || 365)} days (approximate)</span><span>${api.estimatedMinutesWatched == null ? 'n/a' : hours(api.estimatedMinutesWatched)}</span></div>
+      <div class="ct-row"><span class="lbl">API subscribers gained / lost, same window</span><span>${api.subscribersGained == null ? 'n/a' : num(api.subscribersGained) + ' / ' + num(api.subscribersLost)}</span></div>
+      <div class="ct-note">API figures are not the official YPP numbers and are not converted into a progress percentage.</div>
+    </div>`;
+  }
+
+  function channelCard(c) {
+    const t = c.totals || {};
+    const daily = c.daily.map(d => ({ l: d.day.slice(5), v: d.views || 0 }));
+    const subsDaily = c.daily.map(d => ({ day: d.day, gained: d.subscribersGained || 0, lost: d.subscribersLost || 0 }));
+    return `<div class="ct-card">
+      <h3>${esc(c.name)} &middot; channel</h3>
+      <div class="ct-kpis">
+        <div class="ct-kpi"><div class="k">Views, since first upload</div><div class="v">${num(t.views)}</div></div>
+        <div class="ct-kpi"><div class="k">Watch time, since first upload</div><div class="v">${hours(t.estimatedMinutesWatched)}</div></div>
+        <div class="ct-kpi"><div class="k">Subscribers gained</div><div class="v">${num(t.subscribersGained)}</div></div>
+        <div class="ct-kpi"><div class="k">Subscribers lost</div><div class="v">${num(t.subscribersLost)}</div></div>
+      </div>
+      <div class="ct-grid2">
+        <div class="ct-chart"><h4>Daily channel views, stored days</h4>${bars(daily, 'Daily channel views')}</div>
+        ${yppPanel(c)}
+      </div>
+      ${table('Subscribers by day (stored days)', [{ h: 'Day', f: r => r.day }, { h: 'Gained', f: r => num(r.gained) }, { h: 'Lost', f: r => num(r.lost) }], subsDaily)}
+    </div>`;
+  }
+
+  function analyticsHTML() {
+    if (state.anErr) return `<div class="ct-empty">Could not load analytics: ${esc(state.anErr)}</div>`;
+    const a = state.an;
+    if (!a) return '<div class="ct-empty">Loading analytics…</div>';
+    state.data_ypp = a.ypp;
+    const f = a.filter || {};
+    const chanOpts = [['all', 'Both channels']].concat((a.channels || []).map(c => [c.key, c.name]));
+    const epOpts = [['all', 'All episodes']].concat((a.episodes || []).map(e => [e, e]));
+    const sel = (id, opts, cur, label) => `<label>${esc(label)}<select id="${id}">${opts.map(([v, t]) =>
+      `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    const fr = a.freshness || {};
+    const runs = fr.runs || {};
+    const lastRun = k => (runs[k] || []).map(r => `${esc(r.channel_key || '')} ${esc(r.status)} ${esc(String(r.finished_at || '').replace('T', ' ').slice(0, 16))} UTC`).join(' · ');
+    const costs = a.costs || {};
+    const costRows = Object.entries(costs).map(([ep, c]) => ({ ep, ...c }));
+    const empty = !(a.videos || []).length;
+    const att = a.attribution || {};
+    return `<div class="ct-wrap">
+      <div class="ct-filters">${sel('ct-f-channel', chanOpts, f.channel, 'Channel')}${sel('ct-f-episode', epOpts, f.episode, 'Episode')}</div>
+      <div class="ct-src">Statistics: ${lastRun('stats') || 'not synced yet'}. Reports: ${lastRun('reports') || 'not synced yet'}.
+        ${esc(att.statistics || '')} ${esc(att.reports || '')}</div>
+      ${empty ? '<div class="ct-empty">No live videos for this filter. Analytics appear after a video is published and the first sync runs.</div>' :
+        (a.videos || []).map(videoCard).join('')}
+      ${(a.channels_detail || []).map(channelCard).join('')}
+      ${costRows.length ? `<div class="ct-card"><h3>Production cost per episode</h3>
+        <div class="ct-src">${esc(att.costs || '')} Not YouTube performance data.</div>
+        <div class="ct-tbl" style="grid-column:auto"><table>
+          <thead><tr><th>Episode</th><th>Total cost</th><th>Actual (provider usage)</th><th>Estimated</th><th>Paid calls</th></tr></thead>
+          <tbody>${costRows.map(r => `<tr><td>${esc(r.ep)}</td><td>${rp(r.total_idr)}</td><td>${rp(r.actual_idr)}</td><td>${rp(r.estimate_idr)}</td><td>${num(r.calls)}</td></tr>`).join('')}</tbody>
+        </table></div></div>` : ''}
+      <div class="ct-note">YouTube API data is kept ${esc(String(a.retention_days || 30))} days and purged if a channel revokes access. Figures are as reported by YouTube; nothing here is an estimate of revenue.</div>
+    </div>`;
+  }
+
+  /* ── shared shell ───────────────────────────────────────────────────── */
+  function seg() {
+    const btn = (v, label) => `<button type="button" role="tab" data-view="${v}" aria-selected="${state.view === v}">${label}</button>`;
+    return `<div class="ct-seg" role="tablist" aria-label="Content Tracker view">${btn('costs', 'Costs')}${btn('analytics', 'Analytics')}</div>`;
+  }
+
+  function render(root) {
+    const body = state.view === 'analytics' ? analyticsHTML() : costsHTML();
+    root.innerHTML = `<style>${CSS}</style><div class="ct-wrap">${seg()}${body}</div>`;
+    root.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => switchView(root, b.dataset.view)));
     root.querySelectorAll('.ct-ep>button').forEach(b => b.addEventListener('click', () => toggle(root, b.dataset.ep)));
+    const ch = root.querySelector('#ct-f-channel'), ep = root.querySelector('#ct-f-episode');
+    if (ch) ch.addEventListener('change', () => { state.anFilter.channel = ch.value; loadAnalytics(root); });
+    if (ep) ep.addEventListener('change', () => { state.anFilter.episode = ep.value; loadAnalytics(root); });
+  }
+
+  async function switchView(root, view) {
+    state.view = view;
+    render(root);
+    if (view === 'analytics' && !state.an) await loadAnalytics(root);
   }
 
   async function toggle(root, code) {
@@ -143,6 +345,15 @@ window.Tabs.content = (() => {
       } catch (e) { state.detail[code] = null; }
       render(root);
     }
+  }
+
+  async function loadAnalytics(root) {
+    state.anErr = null;
+    const f = state.anFilter;
+    try {
+      state.an = await U.fetchJSON(`/api/content-tracker/analytics?channel=${encodeURIComponent(f.channel)}&episode=${encodeURIComponent(f.episode)}`);
+    } catch (e) { state.anErr = e.message || String(e); }
+    render(root);
   }
 
   async function load() {
