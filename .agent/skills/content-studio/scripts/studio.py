@@ -352,6 +352,30 @@ def cmd_rerender(a) -> int:
     return 0 if all(q['passed'] for q in res['qa'].values()) else 1
 
 
+def cmd_produce(a) -> int:
+    """Full episode: Gate 1 (cost) -> assets -> both languages -> QA -> final files -> Telegram."""
+    import production_full as F
+    conn = schema.open_db()
+    try:
+        res = F.produce(conn, a.episode, wait_minutes=a.wait)
+    except F.P.StopRun as e:
+        print(f'STOPPED: {e}')
+        return 2
+    for lang, r in res['results'].items():
+        q = r['qa']
+        print(f'  {lang.upper()} {"PASS" if q["passed"] else "CHECK " + str([c for c, v in q["checks"].items() if not v])} '
+              f'{q["duration_s"]}s {q["integrated_lufs"]} LUFS peak {q["true_peak_dbfs"]} opening {q["opening"]["worst_margin_db"]} dB '
+              f'| {r["final"]}')
+    if not a.no_send:
+        F.deliver(conn, res)
+        print('Final episode sent to Telegram.')
+    for r in conn.execute('SELECT stage, provider, COUNT(*) n, ROUND(SUM(cost_idr),1) idr FROM usage_event WHERE job_id=? '
+                          'GROUP BY stage, provider', (res['job_id'],)):
+        print(f'  {r["stage"]:<12} {r["provider"]:<12} x{r["n"]:<3} Rp{r["idr"]:,.1f}')
+    print(f'  TOTAL Rp{budget.committed(conn, job_id=res["job_id"]):,.0f}')
+    return 0
+
+
 VPS_HOST = 'ubuntu@43.157.241.209'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
@@ -394,6 +418,10 @@ def main(argv=None) -> int:
     s = sub.add_parser('status')
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
+    pr = sub.add_parser('produce')
+    pr.add_argument('--episode', default='EP001')
+    pr.add_argument('--wait', type=float, default=20.0)
+    pr.add_argument('--no-send', action='store_true')
     rr = sub.add_parser('rerender')
     rr.add_argument('--job', type=int)
     rr.add_argument('--voices', default='en_eleven,id_eleven')
@@ -408,7 +436,7 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
             'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot,
-            'rerender': cmd_rerender}[a.cmd](a)
+            'rerender': cmd_rerender, 'produce': cmd_produce}[a.cmd](a)
 
 
 if __name__ == '__main__':

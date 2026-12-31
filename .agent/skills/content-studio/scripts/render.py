@@ -92,25 +92,120 @@ def synth_clang(out: Path) -> None:
 
 
 # ── visuals ──────────────────────────────────────────────────────────────
-def image_clip(img: Path, seconds: float, out: Path, *, zoom_in=True) -> None:
+def image_clip(img: Path, seconds: float, out: Path, *, zoom_in=True, label=None, card=None) -> None:
     frames = max(1, int(round(seconds * FPS)))
     z = "min(zoom+0.0009,1.14)" if zoom_in else "if(eq(on,1),1.14,max(zoom-0.0009,1.0))"
     vf = (f'scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},'
-          f"zoompan=z='{z}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS},"
+          f"zoompan=z='{z}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS}"
+          f'{overlay_filters(out.parent, out.stem, label=label, card=card)},'
           f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')
     run(['-i', img.name if img.parent == out.parent else str(img), '-vf', vf, '-frames:v', frames,
          '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an', out.name], out.parent)
 
 
-def video_clip(src: Path, seconds: float, out: Path) -> None:
+def video_clip(src: Path, seconds: float, out: Path, *, label=None, card=None) -> None:
     """Fit an animation to the beat: slow it down (max 1.8x) or trim; never loop visibly."""
     d = duration(src)
     k = min(max(seconds / d, 1.0), 1.8)
     vf = (f'setpts={k:.4f}*PTS,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},'
-          f'tpad=stop_mode=clone:stop_duration={max(0.0, seconds - d * k):.2f},'
+          f'tpad=stop_mode=clone:stop_duration={max(0.0, seconds - d * k):.2f}'
+          f'{overlay_filters(out.parent, out.stem, label=label, card=card)},'
           f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')
     run(['-i', src.name if src.parent == out.parent else str(src), '-vf', vf, '-t', f'{seconds:.3f}',
          '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an', out.name], out.parent)
+
+
+# ── overlays (labels, reference cards, credits) ──────────────────────────
+def _txt(cwd: Path, name: str, text: str) -> str:
+    """Write overlay text to a file (drawtext textfile=) so no escaping of : ' % is needed."""
+    f = cwd / name
+    f.write_text(text, encoding='utf-8')
+    return f.name
+
+
+def overlay_filters(cwd: Path, stem: str, *, label: str | None = None, card: str | None = None,
+                    credit: str | None = None) -> str:
+    """label: small top-left tag ('AI-generated illustration' / reconstruction note);
+    card: on-screen reference line(s) in a box below the top; credit: photo credit line."""
+    font = _font()
+    parts = []
+    if label:
+        parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_label.txt', label)}:fontcolor=white@0.80:"
+                     f"fontsize=30:x=40:y=60:box=1:boxcolor=black@0.40:boxborderw=10")
+    if card:
+        parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_card.txt', card)}:fontcolor=white:"
+                     f"fontsize=44:line_spacing=12:x=(w-text_w)/2:y=240:box=1:boxcolor=black@0.55:boxborderw=24")
+    if credit:
+        parts.append(f"drawtext=fontfile='{font}':textfile={_txt(cwd, f'{stem}_credit.txt', credit)}:fontcolor=white@0.85:"
+                     f"fontsize=28:x=(w-text_w)/2:y=h-300:box=1:boxcolor=black@0.45:boxborderw=10")
+    return (',' + ','.join(parts)) if parts else ''
+
+
+def photo_clip(img: Path, seconds: float, out: Path, *, credit: str, card: str | None = None) -> None:
+    """Real photo (licensed): fitted whole over a blurred fill of itself, very slow push-in, credit line.
+    Never labelled as AI."""
+    frames = max(1, int(round(seconds * FPS)))
+    ov = overlay_filters(out.parent, out.stem, card=card, credit=credit)
+    graph = (f'[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:4,eq=brightness=-0.12[bg];'
+             f'[b]scale={W - 120}:{H - 700}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2-40,'
+             f"scale={W * 2}:{H * 2},zoompan=z='min(zoom+0.0005,1.06)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS}"
+             f'{ov},fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p[v]')
+    run(['-i', str(img), '-filter_complex', graph, '-map', '[v]', '-frames:v', frames, '-c:v', 'libx264', '-preset', 'medium',
+         '-crf', '18', '-an', out.name], out.parent)
+
+
+def card_clip(bg: Path, seconds: float, out: Path, *, title: str, lines: list[str], label: str | None = None) -> None:
+    """Text card for an artifact without a rights-cleared photo: darkened background + title + facts."""
+    frames = max(1, int(round(seconds * FPS)))
+    font = _font()
+    t = _txt(out.parent, f'{out.stem}_title.txt', title)
+    body = _txt(out.parent, f'{out.stem}_body.txt', '\n'.join(lines))
+    ov = overlay_filters(out.parent, out.stem, label=label)
+    vf = (f'scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},'
+          f"zoompan=z='min(zoom+0.0004,1.05)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS},"
+          f'eq=brightness=-0.25:saturation=0.7,'
+          f"drawtext=fontfile='{font}':textfile={t}:fontcolor=white:fontsize=78:x=(w-text_w)/2:y=h*0.36:borderw=4:bordercolor=black@0.6,"
+          f"drawtext=fontfile='{font}':textfile={body}:fontcolor=white@0.92:fontsize=44:line_spacing=18:x=(w-text_w)/2:y=h*0.36+140:"
+          f'box=1:boxcolor=black@0.45:boxborderw=22{ov},'
+          f'fade=t=in:d=0.25,fade=t=out:st={max(0, seconds - 0.25):.2f}:d=0.25,setsar=1,format=yuv420p')
+    run(['-i', str(bg), '-vf', vf, '-frames:v', frames, '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-an', out.name],
+        out.parent)
+
+
+def thumbnail(img: Path, text: str, out: Path) -> None:
+    """Vertical thumbnail: image + large headline (approved thumbnail text)."""
+    t = _txt(out.parent, f'{out.stem}_text.txt', text)
+    vf = (f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},eq=contrast=1.08:saturation=1.1,'
+          f"drawtext=fontfile='{_font()}':textfile={t}:fontcolor=#FFD34D:fontsize={min(130, int(960 / (0.66 * max(1, len(text)))))}:x=(w-text_w)/2:y=h*0.12:"
+          f'borderw=10:bordercolor=black')
+    run(['-i', str(img), '-vf', vf, '-frames:v', '1', '-q:v', '2', out.name], out.parent)
+
+
+def review_copy(src: Path, out: Path, *, max_mb: float = 48.0) -> Path:
+    """720p copy small enough for the Telegram bot upload limit (masters stay full quality on the PC)."""
+    for crf in (28, 31, 34):
+        run(['-i', str(src), '-vf', 'scale=720:1280', '-c:v', 'libx264', '-preset', 'medium', '-crf', crf,
+             '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out.name], out.parent)
+        if out.stat().st_size / 1e6 <= max_mb:
+            break
+    return out
+
+
+def write_srt(paragraphs: list[str], spans: list[tuple[float, float]], out: Path) -> None:
+    def ts(t):
+        ms = int(round(t * 1000))
+        return f'{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}'
+    n, lines = 0, []
+    for text, (a, b) in zip(paragraphs, spans):
+        parts = chunks(text, max_words=9)
+        total = sum(len(p) for p in parts) or 1
+        t = a
+        for p in parts:
+            dt = (b - a) * len(p) / total
+            n += 1
+            lines += [str(n), f'{ts(t)} --> {ts(t + dt)}', p, '']
+            t += dt
+    out.write_text('\n'.join(lines), encoding='utf-8')
 
 
 # ── subtitles ────────────────────────────────────────────────────────────
@@ -181,7 +276,8 @@ def voice_stem(narration: Path, out: Path, *, lead_in: float = LEAD_IN) -> None:
          f'adelay={ms}|{ms},apad=pad_dur=0.1', '-c:a', 'pcm_s16le', out.name], out.parent)
 
 
-def background_stem(voice: Path, music: Path, sfx: list[tuple[Path, float, float]], out: Path) -> None:
+def background_stem(voice: Path, music: Path, sfx: list[tuple[Path, float, float]], out: Path,
+                    *, music_until: float | None = None) -> None:
     """Music + SFX on one bus, ducked automatically by the narration (sidechain), so nothing
     competes with speech. sfx: (file, start_seconds, gain)."""
     total = duration(voice)
@@ -191,7 +287,9 @@ def background_stem(voice: Path, music: Path, sfx: list[tuple[Path, float, float
     fx = [f'[{2 + i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={g},adelay={int(t * 1000)}|{int(t * 1000)}[s{i}]'
           for i, (_, t, g) in enumerate(sfx)]
     bus_in = '[mus]' + ''.join(f'[s{i}]' for i in range(len(sfx)))
-    graph = (f'[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={BG_BASE_GAIN}[mus];' +
+    stop = (f',atrim=0:{music_until:.3f},afade=t=out:st={max(0.0, music_until - 0.15):.3f}:d=0.15,apad'
+            if music_until else '')
+    graph = (f'[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={BG_BASE_GAIN}{stop}[mus];' +
              (';'.join(fx) + ';' if fx else '') +
              f'{bus_in}amix=inputs={1 + len(sfx)}:normalize=0:duration=first[bus];'
              f'[0:a]aresample=48000,aformat=channel_layouts=stereo[key];'
@@ -237,7 +335,8 @@ def master(voice: Path, background: Path, out: Path) -> None:
 
 
 def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Path, float, float]],
-             subs: Path, out: Path, *, label: str = 'AI-generated illustration', lead_in: float = LEAD_IN) -> dict:
+             subs: Path, out: Path, *, label: str | None = 'AI-generated illustration', lead_in: float = LEAD_IN,
+             music_until: float | None = None, fade_out: float = 1.0) -> dict:
     """clips: ordered video beats; narration: raw joined voice; sfx: (file, start_seconds, gain) on the
     voice timeline (lead_in is added here). Returns the opening-intelligibility report."""
     cwd = out.parent
@@ -245,18 +344,19 @@ def assemble(clips: list[Path], narration: Path, music: Path, sfx: list[tuple[Pa
     bg = cwd / f'{out.stem}_bg.wav'
     mixed = cwd / f'{out.stem}_mix.wav'
     voice_stem(narration, voice, lead_in=lead_in)
-    background_stem(voice, music, [(f, t + lead_in, g) for f, t, g in sfx], bg)
+    background_stem(voice, music, [(f, t + lead_in, g) for f, t, g in sfx], bg,
+                    music_until=(music_until + lead_in) if music_until else None)
     intel = opening_intelligibility(voice, bg)
     master(voice, bg, mixed)
     total = duration(voice)
     lst = cwd / f'{out.stem}_clips.txt'
     lst.write_text(''.join(f"file '{c.name}'\n" for c in clips), encoding='utf-8')
-    video = (f"[0:v]subtitles={subs.name},"
-             f"drawtext=fontfile='{_font()}':text='{label}':fontcolor=white@0.70:fontsize=30:x=40:y=60:"
-             f"box=1:boxcolor=black@0.35:boxborderw=10,"
-             f'fade=t=out:st={max(0.0, total - 1.0):.2f}:d=1.0,format=yuv420p[vout]')
+    tag = (f"drawtext=fontfile='{_font()}':text='{label}':fontcolor=white@0.70:fontsize=30:x=40:y=60:"
+           f"box=1:boxcolor=black@0.35:boxborderw=10," if label else '')
+    video = (f"[0:v]subtitles={subs.name},{tag}"
+             f'fade=t=out:st={max(0.0, total - fade_out):.2f}:d={fade_out},format=yuv420p[vout]')
     run(['-f', 'concat', '-safe', '0', '-i', lst.name, '-i', mixed.name, '-filter_complex',
-         video + f';[1:a]afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2[aout]',
+         video + (f';[1:a]afade=t=out:st={max(0.0, total - 1.2):.2f}:d=1.2[aout]' if not music_until else ';[1:a]anull[aout]'),
          '-map', '[vout]', '-map', '[aout]', '-t', f'{total:.3f}',
          '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-r', FPS, '-pix_fmt', 'yuv420p',
          '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', out.name], cwd, timeout=1800)
