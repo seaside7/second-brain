@@ -479,7 +479,11 @@ def cmd_episode(a) -> int:
             print(json.dumps({k: v for k, v in res.items() if k != 'reuse'}, indent=1, ensure_ascii=False, default=str))
             print('Gate 1 sent to Telegram.' if res.get('sent') else 'dry run: nothing sent, nothing generated.')
             return 0
-        summary = EE.run(conn, plan, script)
+        if a.action == 'revise':
+            spec = json.loads((EE.EPISODES_DIR / a.code / 'revisions' / f'{a.revision}.json').read_text(encoding='utf-8'))
+            summary = EE.revise(conn, plan, script, spec)
+        else:
+            summary = EE.run(conn, plan, script)
         print(json.dumps(summary, indent=1, ensure_ascii=False, default=str))
         return 0
     except EE.EngineError as e:
@@ -604,9 +608,10 @@ def main(argv=None) -> int:
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
     ep = sub.add_parser('episode', help='generic episode engine: gate1 <CODE> [--send] | run <CODE>')
-    ep.add_argument('action', choices=['gate1', 'run'])
+    ep.add_argument('action', choices=['gate1', 'run', 'revise'])
     ep.add_argument('code')
     ep.add_argument('--send', action='store_true', help='gate1: open Gate 1 and send it to Telegram')
+    ep.add_argument('--revision', default='rev2', help='revise: revision spec in episodes/<CODE>/revisions/')
     an = sub.add_parser('analytics')
     an.add_argument('action', choices=['auth', 'stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge', 'status'])
     an.add_argument('--channel', choices=['yt_en', 'yt_id'])

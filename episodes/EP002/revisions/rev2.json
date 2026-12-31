@@ -1,0 +1,19 @@
+{
+  "revision": "rev2",
+  "requested_by": "owner, 2026-12-31 (chat)",
+  "summary": "Dry-path reference (Quran Taha 20:77) moved to the start of the Moses story; the ship-section sentence that repeated it is replaced by the owner's question; CTA and closing question unchanged.",
+  "changed_paragraphs": {"0-based index": [4, 17], "languages": ["en", "id"]},
+  "new_text": {
+    "en": {
+      "4": "In Surah Ash-Shu'ara, verse 63, God commands Moses to strike the sea with his staff. The sea splits apart, each side resembling a great mountain. Surah Taha, verse 77, adds one detail: a dry path through the sea.",
+      "17": "How advanced was maritime technology in ancient times? And could there still be chapters of history that remain undiscovered today?"
+    },
+    "id": {
+      "4": "Dalam Surah Asy-Syu'ara ayat 63, Allah memerintahkan Musa untuk memukulkan tongkatnya ke laut. Laut pun terbelah, dan setiap bagiannya menyerupai gunung yang besar. Surah Taha ayat 77 menambahkan satu detail: sebuah jalan yang kering di tengah laut.",
+      "17": "Sejauh mana teknologi pelayaran telah berkembang pada zaman dahulu? Dan mungkinkah masih ada bagian dari sejarah yang belum kita ketahui hingga hari ini?"
+    }
+  },
+  "unchanged": "All other paragraphs, the CTA ('Share your answer in the comments!' / 'Tulis jawabanmu di komentar!') and the closing question.",
+  "reused": "Visuals for all 13 beats, music, all unchanged narration paragraphs, subtitles for unchanged text (re-timed).",
+  "regenerated": "Narration paragraphs 4 and 17 in English and Indonesian only (4 paid TTS calls)."
+}

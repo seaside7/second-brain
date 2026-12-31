@@ -92,6 +92,7 @@ def purge_channel(conn, channel_key: str, reason: str) -> dict:
     n_stats = conn.execute('DELETE FROM yt_stats WHERE channel_key=?', (channel_key,)).rowcount
     n_rep = conn.execute('DELETE FROM yt_report WHERE channel_key=?', (channel_key,)).rowcount
     n_snap = conn.execute('DELETE FROM yt_snapshot WHERE channel_key=?', (channel_key,)).rowcount
+    conn.execute('DELETE FROM yt_geo WHERE channel_key=?', (channel_key,))
     n_up = conn.execute('DELETE FROM yt_upload WHERE channel_key=?', (channel_key,)).rowcount
     detail = {'reason': reason, 'stats_rows': n_stats, 'report_rows': n_rep, 'snapshot_rows': n_snap, 'upload_rows': n_up}
     _finish(conn, run, 'ok', detail)
@@ -111,8 +112,9 @@ def prune(conn, *, days: int | None = None, now_utc: datetime | None = None) -> 
     n_rep = conn.execute('DELETE FROM yt_report WHERE fetched_at < ?', (keep_cut,)).rowcount
     n_snap = conn.execute('DELETE FROM yt_snapshot WHERE taken_at < ?', (keep_cut,)).rowcount
     n_up = conn.execute('DELETE FROM yt_upload WHERE fetched_at < ?', (raw_cut,)).rowcount
+    n_geo = conn.execute('DELETE FROM yt_geo WHERE fetched_at < ?', (keep_cut,)).rowcount
     detail = {'raw_days': raw_days, 'retention_days': keep_days, 'stats_rows': n_stats, 'report_rows': n_rep,
-              'snapshot_rows': n_snap, 'upload_rows': n_up}
+              'snapshot_rows': n_snap, 'upload_rows': n_up, 'geo_rows': n_geo}
     _finish(conn, run, 'ok', detail)
     return detail
 
@@ -167,7 +169,7 @@ def deleted_video_check(conn, *, svc_factory=None) -> dict:
                 found |= {it['id'] for it in resp.get('items', [])}
             gone = sorted(set(ids) - found)
             for vid in gone:
-                for t in ('yt_stats', 'yt_report', 'yt_upload'):
+                for t in ('yt_stats', 'yt_report', 'yt_upload', 'yt_geo'):
                     conn.execute(f'DELETE FROM {t} WHERE video_id=?', (vid,))
             _finish(conn, run, 'ok', {'checked': len(ids), 'deleted_on_youtube': gone})
             out[key] = {'checked': len(ids), 'deleted': len(gone)}
@@ -180,7 +182,7 @@ def deleted_video_check(conn, *, svc_factory=None) -> dict:
     return out
 
 
-EXPORT_TABLES = ('yt_stats', 'yt_report', 'yt_snapshot', 'yt_upload', 'yt_manual', 'yt_sync_run')
+EXPORT_TABLES = ('yt_stats', 'yt_report', 'yt_snapshot', 'yt_upload', 'yt_manual', 'yt_sync_run', 'yt_geo')
 
 
 def export_yt(conn) -> dict:
@@ -376,6 +378,14 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                 for report, kw in jobs:
                     problems += _run_job(conn, an, key, vid, report, kw)
             try:
+                for vid in ids:
+                    if dates.get(vid) and dates[vid] <= end:
+                        geo_sync(conn, an, key, vid, end, first_publish=dates[vid])
+                if known and min(known) <= end:
+                    geo_sync(conn, an, key, None, end, first_publish=min(known))
+            except Exception as e:  # noqa: BLE001 - geography never blocks the other reports
+                delayed.append({'channel': key, 'geo': config.redact(f'{type(e).__name__}: {e}')[:160]})
+            try:
                 rolling_metrics(conn, key, an, today=today, first_publish=min(known) if known else None)
             except HttpError_types() as e:
                 delayed.append({'channel': key, 'rolling': config.redact(str(e))[:160]})
@@ -410,6 +420,52 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
 def HttpError_types():
     from googleapiclient.errors import HttpError
     return HttpError
+
+
+GEO_PERIODS = (7, 28, 90)
+GEO_METRICS = 'views,estimatedMinutesWatched,averageViewDuration'
+
+
+def geo_sync(conn, an, key: str, vid: str | None, end, *, first_publish=None) -> dict:
+    """Audience countries for 7, 28 and 90 days ending on `end`. Each run is stored as a new snapshot (history is kept).
+    A country YouTube omits (privacy or small sample) is simply absent: nothing is estimated. A failed request is
+    stored as status 'unavailable', never as a zero."""
+    from googleapiclient.errors import HttpError
+    now_s = _ts()
+    out = {}
+    for days in GEO_PERIODS:
+        start = end - timedelta(days=days - 1)
+        if first_publish and start < first_publish:
+            start = first_publish
+        if start > end:
+            conn.execute("INSERT INTO yt_geo(channel_key, video_id, period_days, window_start, window_end, status, detail, fetched_at) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (key, vid, days, start.isoformat(), end.isoformat(), 'no_data',
+                                                     'published inside the reporting lag', now_s))
+            out[days] = 'no_data'
+            continue
+        filt = f'video=={vid}' if vid else None
+        try:
+            resp = _query(an, start=start.isoformat(), end=end.isoformat(), metrics=GEO_METRICS.split(','),
+                          dims='country', sort='-views', max_results=50, filters=filt)
+            rows = {}
+            for dim, metric, value in _rows(resp, ['country']):
+                rows.setdefault(dim, {})[metric] = value
+            for country, m in rows.items():
+                conn.execute("INSERT INTO yt_geo(channel_key, video_id, period_days, window_start, window_end, country, views, "
+                             "watch_minutes, avg_view_duration, status, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                             (key, vid, days, start.isoformat(), end.isoformat(), country, m.get('views'),
+                              m.get('estimatedMinutesWatched'), m.get('averageViewDuration'), 'ok', now_s))
+            status = 'ok' if rows else 'no_data'
+            conn.execute("INSERT INTO yt_geo(channel_key, video_id, period_days, window_start, window_end, status, detail, fetched_at) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (key, vid, days, start.isoformat(), end.isoformat(), status,
+                                                     f'{len(rows)} countries returned; omitted countries are not estimated', now_s))
+            out[days] = status
+        except HttpError as e:
+            conn.execute("INSERT INTO yt_geo(channel_key, video_id, period_days, window_start, window_end, status, detail, fetched_at) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (key, vid, days, start.isoformat(), end.isoformat(), 'unavailable',
+                                                     f'HTTP {getattr(getattr(e, "resp", None), "status", "?")}', now_s))
+            out[days] = 'unavailable'
+    return out
 
 
 def _run_job(conn, an, key, vid, report, kw) -> list:

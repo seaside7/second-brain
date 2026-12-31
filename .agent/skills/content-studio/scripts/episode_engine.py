@@ -307,8 +307,9 @@ def render_language(d: Path, plan: dict, script: dict, lang: str, gen: dict, *, 
     q['opening'] = intel
     q['checks']['opening_intelligibility'] = bool(intel.get('passed'))
     q['checks']['cta_shown'] = render.duration(final) - (raw[-1][1] + render.LEAD_IN) >= cta_secs
+    # beat boundaries against the beat timeline (a beat may cover several paragraphs)
     vis = VQ.visual_report(final, events=sub_events, overlays=overlays, timeline=intel['timeline'],
-                           spans=[(0.0, 0.0)] + spans[1:], out_dir=d / 'final' / 'qa', stem=name)
+                           spans=[(s0, s0) for s0, _ in bounds], out_dir=d / 'final' / 'qa', stem=name)
     q['visual'] = vis
     q['checks'].update({f'visual_{k}': v for k, v in vis['checks'].items()})
     q['passed'] = all(q['checks'].values())
@@ -358,15 +359,45 @@ def write_manifest(d: Path, plan: dict, script: dict, job_id: int, results: dict
     return p
 
 
+def revise(conn, plan: dict, script_base: dict, spec: dict, *, client=None, out=print, send_gate2: bool = True) -> dict:
+    """Owner-approved revision: change only the listed narration paragraphs, keep every other asset.
+    Changed paragraphs are the only new paid narration calls (cached paragraphs are reused by text); visuals,
+    music and unchanged paragraphs come from the cache. The revision is stored as a new script version."""
+    import copy
+    code = plan['episode']
+    job = conn.execute("SELECT id FROM job WHERE episode_code=? AND format='episode' AND state NOT IN ('CANCELLED','REJECTED') "
+                       "ORDER BY id DESC LIMIT 1", (code,)).fetchone()
+    if not job:
+        raise EngineError('no job for this episode; run gate1 first')
+    job_id = job[0]
+    prev = artifacts.load(artifacts.latest(conn, job_id, 'script'))
+    if prev.get('narration_sha256') != P.narration_hash(script_base) and prev.get('revision', {}).get('id') != spec['revision']:
+        raise EngineError('the stored script does not match the base Doc text; revision refused')
+    script = copy.deepcopy(script_base)
+    for lang, paras in spec['new_text'].items():
+        for idx, text in paras.items():
+            script['languages'][lang]['narration'][int(idx)] = text
+    script['revision'] = {'id': spec['revision'], 'requested_by': spec.get('requested_by'),
+                          'changed_paragraphs': {l: sorted(int(i) for i in p) for l, p in spec['new_text'].items()}}
+    script['narration_sha256'] = P.narration_hash(script)
+    artifacts.save(conn, job_id, 'script', script)
+    st = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
+    if st == 'VIDEO_APPROVAL_PENDING':
+        sm.transition(conn, job_id, 'GENERATING_ASSETS', reason=f'owner-approved revision {spec["revision"]}')
+    out(f'revision {spec["revision"]} on job #{job_id}: changed paragraphs {script["revision"]["changed_paragraphs"]}')
+    return run(conn, plan, script, client=client, out=out, send_gate2=send_gate2)
+
+
 def run(conn, plan: dict, script: dict, *, client=None, out=print, send_gate2: bool = True) -> dict:
     code = plan['episode']
     job_id = get_or_create_job(conn, plan, script)
     st = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
-    if st != 'GENERATING_ASSETS':
+    if st not in ('GENERATING_ASSETS', 'ASSEMBLING'):
         raise EngineError(f'job #{job_id} is in {st}; Gate 1 must be approved first (state GENERATING_ASSETS)')
     d = P.episode_dir(code)
-    gen = generate(conn, plan, script, job_id, client=client, out=out)
-    sm.transition(conn, job_id, 'ASSEMBLING', reason='assets ready; rendering both languages')
+    gen = generate(conn, plan, script, job_id, client=client, out=out)     # finished assets are reused, never paid twice
+    if st == 'GENERATING_ASSETS':
+        sm.transition(conn, job_id, 'ASSEMBLING', reason='assets ready; rendering both languages')
     results = render_all(d, plan, script, gen)
     for lang in LANGS:
         q = results[lang]['qa']

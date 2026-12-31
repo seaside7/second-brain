@@ -404,6 +404,64 @@ def monetization(conn, today=None) -> dict:
             'channels': channels}
 
 
+GEO_CONFIG = REPO / 'config' / 'youtube_geography.json'
+
+
+def geography(conn, channel: str, video: str, period: int) -> dict:
+    """Audience countries from the latest snapshot per scope, plus raw history. No shares or changes are computed
+    here while derived metrics are off (config/youtube_monetization.json compliance.derived_stats_enabled)."""
+    cfg = json.loads(GEO_CONFIG.read_text(encoding='utf-8'))
+    mon = json.loads((REPO / 'config' / 'youtube_monetization.json').read_text(encoding='utf-8'))
+    derived_ok = bool(mon.get('compliance', {}).get('derived_stats_enabled'))
+    chans = [r['key'] for r in conn.execute("SELECT key FROM channel WHERE platform='youtube' ORDER BY key")]
+    if channel in chans:
+        chans = [channel]
+    scopes = []
+    for key in chans:
+        if video in ('', 'all', None):
+            vids = [None]
+        else:
+            vids = [video] if conn.execute('SELECT 1 FROM yt_geo WHERE channel_key=? AND video_id=? LIMIT 1', (key, video)).fetchone() \
+                else []
+        for vid in vids:
+            scopes.append((key, vid))
+    out = []
+    for key, vid in scopes:
+        cond, params = ('channel_key=? AND video_id IS NULL', (key,)) if vid is None else ('channel_key=? AND video_id=?', (key, vid))
+        latest = conn.execute(f"SELECT MAX(window_end) AS we FROM yt_geo WHERE {cond} AND period_days=?", params + (period,)).fetchone()['we']
+        status_rows = []
+        countries = []
+        if latest:
+            status_rows = [dict(r) for r in conn.execute(
+                f"SELECT status, detail, fetched_at FROM yt_geo WHERE {cond} AND period_days=? AND window_end=? AND country IS NULL "
+                "ORDER BY id DESC LIMIT 1", params + (period, latest))]
+            countries = [dict(r) for r in conn.execute(
+                f"SELECT country, views, watch_minutes, avg_view_duration FROM yt_geo WHERE {cond} AND period_days=? AND window_end=? "
+                "AND country IS NOT NULL ORDER BY views DESC", params + (period, latest))]
+        hist_dates = [r['we'] for r in conn.execute(
+            f"SELECT DISTINCT window_end AS we FROM yt_geo WHERE {cond} AND period_days=? AND country IS NOT NULL "
+            "ORDER BY window_end DESC LIMIT ?", params + (period, cfg.get('history_snapshots', 10)))]
+        history = {}
+        for r in conn.execute(f"SELECT window_end AS we, country, views FROM yt_geo WHERE {cond} AND period_days=? AND country IS NOT NULL "
+                              f"AND window_end IN ({','.join('?' for _ in hist_dates) or 'NULL'})", params + (period,) + tuple(hist_dates)):
+            history.setdefault(r['country'], {})[r['we']] = r['views']
+        total_views = sum(c['views'] or 0 for c in countries)
+        for c in countries:
+            share = (c['views'] / total_views) if (derived_ok and total_views and c['views'] is not None) else None
+            c['share'] = share
+        out.append({
+            'channel_key': key, 'video_id': vid, 'period_days': period, 'window_end': latest,
+            'status': status_rows[0]['status'] if status_rows else 'no_data',
+            'status_detail': status_rows[0]['detail'] if status_rows else 'not synced yet',
+            'fetched_at': status_rows[0]['fetched_at'] if status_rows else None,
+            'countries': countries, 'returned_views_total': total_views,
+            'highlight': cfg['highlight'].get(key, {}), 'history_dates': list(reversed(hist_dates)),
+            'history': history, 'derived_enabled': derived_ok,
+            'note': 'Countries YouTube omits (privacy or small samples) are not shown and not estimated.',
+        })
+    return {'periods': cfg.get('periods_days', [7, 28, 90]), 'scopes': out}
+
+
 def route_get(handler) -> None:
     if getattr(handler, 'ws', None) == 'samudera':
         _err(handler, 403, 'Not available in samudera mode')
@@ -437,6 +495,19 @@ def route_get(handler) -> None:
             try:
                 _ok(handler, analytics(ac, (qs.get('channel') or 'all').strip(), (qs.get('episode') or 'all').strip(),
                                        cost_conn=conn))
+            finally:
+                ac.close()
+        elif path == '/api/content-tracker/geo':
+            ac = _analytics_conn()
+            if ac is None:
+                _ok(handler, {'periods': [7, 28, 90], 'scopes': [], 'empty': True})
+                return
+            try:
+                period = int(qs.get('period') or 28)
+                if period not in (7, 28, 90):
+                    _err(handler, 400, 'period must be 7, 28 or 90')
+                    return
+                _ok(handler, geography(ac, (qs.get('channel') or 'all').strip(), (qs.get('video') or 'all').strip(), period))
             finally:
                 ac.close()
         elif path == '/api/content-tracker/manual-history':

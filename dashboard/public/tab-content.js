@@ -20,7 +20,8 @@ window.Tabs.content = (() => {
   const dur = s => { const t = Math.round(Number(s) || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   const hours = min => ((Number(min) || 0) / 60).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' h';
   const state = { data: null, open: null, detail: {}, err: null, view: 'costs',
-                  an: null, anErr: null, anFilter: { channel: 'all', episode: 'all' }, mon: null, monErr: null };
+                  an: null, anErr: null, anFilter: { channel: 'all', episode: 'all' }, mon: null, monErr: null,
+                  geo: null, geoErr: null, geoFilter: { channel: 'all', video: 'all', period: 28 } };
 
   const CSS = `
   .ct-wrap{display:flex;flex-direction:column;gap:16px;max-width:1100px}
@@ -85,6 +86,10 @@ window.Tabs.content = (() => {
   .ct-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-muted,#667085)}
   .ct-form input,.ct-form select{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--border,#d0d5dd);background:var(--bg-card);color:inherit}
   .ct-msg{font-size:12.5px}
+  .ct-geo-bar{display:grid;grid-template-columns:90px 1fr 60px;gap:8px;align-items:center;font-size:12.5px}
+  .ct-geo-bar .bar{height:10px;border-radius:5px;background:var(--accent,#3b82f6)}
+  .ct-geo-bar .bar.hl{background:#d89b1a}
+  .ct-hl{background:#fff4e5;font-weight:600}
   @media (max-width:600px){.ct-filters select{min-width:0;width:100%}.ct-kpi .v{font-size:16px}.ct-req{grid-template-columns:1fr}}`;
 
   function barClass(p) { return p >= 100 ? 'crit' : p >= 80 ? 'warn' : ''; }
@@ -318,6 +323,7 @@ window.Tabs.content = (() => {
       ${empty ? '<div class="ct-empty">No live videos for this filter. Analytics appear after a video is published and the first sync runs.</div>' :
         (a.videos || []).map(videoCard).join('')}
       ${monetizationHTML()}
+      ${geoHTML()}
       ${(a.channels_detail || []).map(channelCard).join('')}
       ${costRows.length ? `<div class="ct-card"><h3>Production cost per episode</h3>
         <div class="ct-src">${esc(att.costs || '')} Not YouTube performance data.</div>
@@ -432,6 +438,60 @@ window.Tabs.content = (() => {
     </div>${(m.channels || []).map(monChannel).join('')}`;
   }
 
+  /* ── Audience geography (YouTube Analytics, country dimension) ─────────────────── */
+  const CC = (code) => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code); } catch (e) { return code; } };
+  function geoTable(sc) {
+    const hl = new Set((sc.highlight && sc.highlight.countries) || []);
+    if (sc.status !== 'ok') {
+      const why = sc.status === 'unavailable' ? 'Geography data is unavailable right now (the request was refused or failed). Nothing has been estimated.'
+        : sc.status === 'no_data' ? 'No country data yet for this period (too new, or no views in this window).'
+        : 'Not synced yet.';
+      return `<div class="ct-note">${esc(why)} ${esc(sc.status_detail || '')}</div>`;
+    }
+    const rows = sc.countries.slice(0, 50);
+    const top = rows.slice(0, 10);
+    const max = Math.max(1, ...top.map(r => r.views || 0));
+    const bars = top.map(r => `<div class="ct-geo-bar"><span>${esc(CC(r.country))}</span>
+      <span><span class="bar ${hl.has(r.country) ? 'hl' : ''}" style="display:block;width:${((r.views || 0) / max * 100).toFixed(1)}%"></span></span>
+      <span>${num(r.views)}</span></div>`).join('');
+    const tbl = rows.map(r => `<tr class="${hl.has(r.country) ? 'ct-hl' : ''}"><td>${esc(CC(r.country))} <span class="ct-note">${esc(r.country)}</span>${hl.has(r.country) ? ' <span class="ct-tag off">priority</span>' : ''}</td>
+      <td>${num(r.views)}</td><td>${hours(r.watch_minutes)}</td><td>${r.avg_view_duration == null ? '-' : dur(r.avg_view_duration)}</td>
+      ${sc.derived_enabled ? `<td>${r.share == null ? '-' : (r.share * 100).toFixed(1) + '%'}</td>` : ''}</tr>`).join('');
+    const hist = sc.history_dates && sc.history_dates.length > 1 ? `<div class="ct-tbl" style="grid-column:auto"><table>
+      <thead><tr><th>Country</th>${sc.history_dates.map(d => `<th>${esc(d)}</th>`).join('')}</tr></thead>
+      <tbody>${top.map(r => `<tr><td>${esc(CC(r.country))}</td>${sc.history_dates.map(d => `<td>${num((sc.history[r.country] || {})[d])}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>` : '<div class="ct-note">History builds up with each daily sync (raw values per snapshot).</div>';
+    return `<div class="ct-grid2"><div><h4>Top countries</h4>${bars}</div>
+      <div class="ct-tbl" style="grid-column:auto"><table><thead><tr><th>Country</th><th>Views</th><th>Watch time</th><th>Avg duration</th>${sc.derived_enabled ? '<th>Share</th>' : ''}</tr></thead>
+      <tbody>${tbl}</tbody></table></div></div>
+      <div><h4>Change over time (raw snapshots)</h4>${hist}</div>
+      <div class="ct-note">${esc(sc.note)} Window ends ${esc(sc.window_end || '-')}; synced ${esc(String(sc.fetched_at || '-').slice(0, 16).replace('T', ' '))} UTC. Views shown are for the listed countries only.${sc.derived_enabled ? '' : ' Shares and day-to-day changes are switched off until the derived-metrics use case is accepted.'}</div>`;
+  }
+  function geoHTML() {
+    if (state.geoErr) return `<div class="ct-empty">Could not load audience geography: ${esc(state.geoErr)}</div>`;
+    const g = state.geo;
+    const f = state.geoFilter;
+    if (!g) return '<div class="ct-empty">Loading audience geography…</div>';
+    const vids = (state.an && state.an.videos) ? state.an.videos : [];
+    const vidOpts = [['all', 'Whole channel']].concat(vids.map(v => [v.video_id, `${v.episode} ${String(v.language).toUpperCase()} (${v.video_id})`]));
+    const sel = (id, opts, cur, label) => `<label>${esc(label)}<select id="${id}">${opts.map(([v, t]) =>
+      `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    const chOpts = [['all', 'Both channels'], ['yt_en', 'Ancient Unveiled (EN)'], ['yt_id', 'Tabir Peradaban (ID)']];
+    const per = [[7, 'Last 7 days'], [28, 'Last 28 days'], [90, 'Last 90 days']];
+    return `<div class="ct-card"><h3>Audience geography</h3>
+      <div class="ct-filters">${sel('ct-g-channel', chOpts, f.channel, 'Channel')}${sel('ct-g-video', vidOpts, f.video, 'Video')}${sel('ct-g-period', per, f.period, 'Period')}</div>
+      ${(g.scopes || []).length ? g.scopes.map(sc => `<div class="ct-mon"><h4>${esc(sc.channel_key === 'yt_en' ? 'Ancient Unveiled' : 'Tabir Peradaban')} ${sc.video_id ? '· video ' + esc(sc.video_id) : '· whole channel'}</h4>${geoTable(sc)}</div>`).join('') : '<div class="ct-note">No channel in scope.</div>'}
+    </div>`;
+  }
+  async function loadGeo(root) {
+    state.geoErr = null;
+    const f = state.geoFilter;
+    try {
+      state.geo = await U.fetchJSON(`/api/content-tracker/geo?channel=${encodeURIComponent(f.channel)}&video=${encodeURIComponent(f.video)}&period=${f.period}`);
+    } catch (e) { state.geoErr = e.message || String(e); }
+    render(root);
+  }
+
   /* ── shared shell ───────────────────────────────────────────────────── */
   function seg() {
     const btn = (v, label) => `<button type="button" role="tab" data-view="${v}" aria-selected="${state.view === v}">${label}</button>`;
@@ -476,6 +536,15 @@ window.Tabs.content = (() => {
       refreshBtn.disabled = false;
       if (m) m.textContent = res.error ? ('Not started: ' + res.error) : 'Refresh started. It takes a few minutes; reload this view then.';
     });
+    ['#ct-g-channel', '#ct-g-video', '#ct-g-period'].forEach(id => {
+      const el = root.querySelector(id);
+      if (el) el.addEventListener('change', () => {
+        if (id === '#ct-g-channel') state.geoFilter.channel = el.value;
+        if (id === '#ct-g-video') state.geoFilter.video = el.value;
+        if (id === '#ct-g-period') state.geoFilter.period = Number(el.value);
+        loadGeo(root);
+      });
+    });
     const ch = root.querySelector('#ct-f-channel'), ep = root.querySelector('#ct-f-episode');
     if (ch) ch.addEventListener('change', () => { state.anFilter.channel = ch.value; loadAnalytics(root); });
     if (ep) ep.addEventListener('change', () => { state.anFilter.episode = ep.value; loadAnalytics(root); });
@@ -511,6 +580,7 @@ window.Tabs.content = (() => {
       } catch (e) { state.monErr = e.message || String(e); }
       render(root);
     }
+    if (!state.geo) await loadGeo(root);
   }
 
   async function load() {

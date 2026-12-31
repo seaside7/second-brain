@@ -39,6 +39,14 @@ The pipeline loads this file; QA checks marked [QA] are enforced in code (`rende
 19. Set the custom thumbnail only after processing; if YouTube refuses (eligibility), report it, never work around it.
 20. Public publishing requires a separate explicit owner approval.
 
+## Storytelling and evidence (owner, 2026-12-31, EP002 revision)
+26. Build curiosity progressively: each section should raise the next question, not repeat the last point.
+27. Present the relevant evidence and its limits early, or where the story needs accurate context, not as a dismissive aside. Do not undermine the story with repetitive or dismissive phrasing (for example "an ordinary ship cannot account for that").
+28. Keep three layers clearly distinct in narration and visuals: historical evidence, religious accounts (attributed to their source), and hypothetical interpretations (labelled as hypotheses). Never present speculation as established fact, and never misrepresent evidence.
+29. Encourage viewers to think independently: pose questions, do not hand down verdicts.
+30. End with an engaging closing question and a comment call to action (rule 8). The CTA is not narrated.
+31. Revisions change only the affected narration paragraphs and their timing. Reuse every other visual, sound and paragraph. Update the Google Doc to match the revised videos in both languages.
+
 ## Rendering (docs/content-studio/RENDER_STANDARDS.md)
 21. Cinematic motion only: no frozen frames, slow camera moves on every still (push, pull, pan, drift), an animation that ends early continues with a camera move on its last frame. Free FFmpeg motion before paid animation. [QA: frozen_frames, transitions_no_dip]
 22. Natural transitions: 0.4 s crossfades between beats, starting on the narration boundary; no dip to black; no excessive zoom, shake or repeated motion. [QA: transitions_no_dip, scene_sync]

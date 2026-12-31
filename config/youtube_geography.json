@@ -1,0 +1,10 @@
+{
+  "_about": "Audience geography display settings (Content Tracker). Highlights are display emphasis only; they do not change any number. Periods are the rolling windows requested by the owner.",
+  "periods_days": [7, 28, 90],
+  "top_n": 10,
+  "highlight": {
+    "yt_en": {"label": "Ancient Unveiled priority markets", "countries": ["US", "GB", "CA", "AU"]},
+    "yt_id": {"label": "Tabir Peradaban priority market", "countries": ["ID"]}
+  },
+  "history_snapshots": 10
+}

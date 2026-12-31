@@ -305,6 +305,19 @@ CREATE TABLE IF NOT EXISTS yt_upload (     -- our channel's recent uploads (30 d
     fetched_at   TEXT NOT NULL,
     PRIMARY KEY (channel_key, video_id)
 );
+CREATE TABLE IF NOT EXISTS yt_geo (         -- audience geography snapshots (Analytics API, country dimension; 400-day retention)
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_key       TEXT NOT NULL,
+    video_id          TEXT,                 -- NULL = whole channel
+    period_days       INTEGER NOT NULL,     -- 7, 28 or 90
+    window_start      TEXT, window_end TEXT NOT NULL,
+    country           TEXT,                 -- NULL on status rows
+    views             REAL, watch_minutes REAL, avg_view_duration REAL,
+    status            TEXT NOT NULL,        -- ok / no_data / unavailable
+    detail            TEXT,
+    fetched_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_yt_geo ON yt_geo(channel_key, video_id, period_days, window_end);
 CREATE TABLE IF NOT EXISTS yt_sync_run (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     kind        TEXT NOT NULL,           -- stats / reports / prune / purge

@@ -9,6 +9,8 @@ names, and personal data. This file is copied verbatim, so it reads the same in 
 ## 2026-12-31
 
 ### Added
+- Audience geography in the Content Tracker for both channels: top countries, views, watch time and average view duration for 7, 28 and 90 days, per channel or per video, with priority-market highlights and raw change history. Unavailable and omitted data are shown as such.
+- EP002 revision: the dry-path reference moves to the start of the Moses story; the ship section ends with the owner's question; only the changed narration was re-generated.
 - Server-side failure and authorization-expiry alerts to the owner's Telegram chat (once per cause per day), a daily deleted-video check, and a weekly authorization re-check.
 
 ### Changed

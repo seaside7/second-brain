@@ -68,8 +68,8 @@
       "prompt": "Slow motion: two great walls of sea water rising on either side of a dry sandy path, spray and wind moving across the surface, no human figure in frame. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
       "label": null,
       "card": {
-        "en": "Quran, Ash-Shu'ara 26:63",
-        "id": "QS Asy-Syu'ara 26:63"
+        "en": "Quran, Ash-Shu'ara 26:63 · Taha 20:77",
+        "id": "QS Asy-Syu'ara 26:63 · Taha 20:77"
       },
       "motion_reason": "Storytelling-critical moving water (owner Doc: reserve paid motion for wind, moving water and ship wake)."
     },
@@ -194,13 +194,10 @@
       ],
       "type": "image",
       "motion": "slow push-in",
-      "scene": "Dry path detail: moving ship wake contrasted with dry ground, Quran 20:77 reference on its own.",
+      "scene": "Maritime technology and an open question: the ship wake contrasted with dry ground, no reference card (rev2).",
       "prompt": "Split scene: moving water wake on one side, dry cracked ground on the other, dusk light, no people. Photoreal cinematic documentary still, vertical 9:16, warm desert-coast light, muted palette. No text, no letters, no logos, no people's faces, no prophets or holy figures, no identifiable humans.",
       "label": null,
-      "card": {
-        "en": "Quran, Taha 20:77",
-        "id": "QS Taha 20:77"
-      }
+      "card": null
     },
     {
       "beat": 12,
