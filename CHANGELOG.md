@@ -6,6 +6,11 @@ Entries are written in the private working repo and carried to the public templa
 (`ai-second-brain`) by the sync pipeline, which strips credentials, tokens, real client
 names, and personal data. This file is copied verbatim, so it reads the same in both.
 
+## 2026-12-31
+
+### Added
+- Static public website for the AI Content Studio product: homepage, privacy policy and terms of service. No sign-in, forms, cookies or analytics. Served over HTTPS by nginx with Let's Encrypt; source in `sites/contentstudio/`.
+
 ## 2026-07-18
 
 ### Breaking
