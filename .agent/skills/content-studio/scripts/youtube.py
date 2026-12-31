@@ -347,7 +347,9 @@ def verify(conn, svc, ikey: str, video_id: str, *, expected: dict) -> dict:
         'channel_id': sn.get('channelId'), 'channel_ok': sn.get('channelId') == expected['channel_id'],
         'privacy': st.get('privacyStatus'), 'private_ok': st.get('privacyStatus') == 'private' and not st.get('publishAt'),
         'made_for_kids': st.get('selfDeclaredMadeForKids', st.get('madeForKids')),
-        'synthetic_media': st.get('containsSyntheticMedia'),
+        'synthetic_media': st.get('containsSyntheticMedia') if 'containsSyntheticMedia' in st else
+                           (json.loads((_pub(conn, ikey) or {})['response_json'] or '{}').get('status') or {}).get('containsSyntheticMedia'),
+        'synthetic_media_source': 'videos.list' if 'containsSyntheticMedia' in st else 'videos.insert write response',
         'upload_status': st.get('uploadStatus'), 'processing': it.get('processingDetails', {}).get('processingStatus'),
         'duration_s': secs, 'resolution': f'{vs.get("widthPixels")}x{vs.get("heightPixels")}' if vs else None,
         'title_ok': sn.get('title') == expected['title'], 'description_ok': sn.get('description') == expected['description'],

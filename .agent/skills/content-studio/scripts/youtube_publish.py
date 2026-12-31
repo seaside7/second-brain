@@ -88,6 +88,7 @@ def telegram_report(results: dict) -> str:
                   f'Category Education: {r["category_ok"]} | language: {r["language"]}/{r["audio_language"]}',
                   f'Captions: {", ".join(r["captions"]) or "none"}',
                   f'Thumbnail: {"applied" + (" (match " + str(th.get("similarity")) + ")" if th.get("similarity") is not None else "") if th.get("applied") else "NOT applied - " + str(th.get("reason"))[:150]}',
-                  f'Made for kids: {r["made_for_kids"]} | synthetic-content flag: {r["synthetic_media"]}']
+                  f'Made for kids: {r["made_for_kids"]} | synthetic-content flag: {r["synthetic_media"]} '
+                  f'({r.get("synthetic_media_source", "write response")})']
     lines += ['', 'Both videos are private. Nothing is published or scheduled. Public publishing waits for your explicit approval.']
     return '\n'.join(lines)
