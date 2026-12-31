@@ -33,6 +33,7 @@ SOURCES = {
 }
 YPP_STATUS = {0: 'Not applied', 1: 'Applied', 2: 'Approved', 3: 'Monetized (owner-confirmed)', 4: 'Rejected'}
 MIN_HISTORY_DAYS_DEFAULT = 14
+RAW_METRICS = {'subscribers', 'uploads_90d'}     # plain API counts, not derived: always shown as reported
 
 
 def load_config(path: Path | str | None = None) -> dict:
@@ -63,9 +64,13 @@ def growth_per_day(points: list[tuple[date, float]]) -> float | None:
 
 
 def forecast(current: float | None, target: float, points: list[tuple[date, float]], today: date,
-             min_history_days: int) -> dict:
-    """Estimated achievement date, only with enough history and a positive trend. Never a promise."""
+             min_history_days: int, enabled: bool = False) -> dict:
+    """Estimated achievement date, only with enough history and a positive trend. Never a promise.
+    Disabled until the derived-metrics use case is accepted (config compliance.forecasts_enabled)."""
     out = {'daily_rate': None, 'history_days': _history_days(points), 'estimated_date': None, 'reason': None}
+    if not enabled:
+        out['reason'] = 'forecasts are switched off until compliance is confirmed'
+        return out
     rate = growth_per_day(points)
     if current is None:
         out['reason'] = 'no value yet'
@@ -85,11 +90,13 @@ def forecast(current: float | None, target: float, points: list[tuple[date, floa
 
 
 def requirement_row(metric: str, target: float, manual: dict | None, api: dict | None, points: list[tuple[date, float]],
-                    today: date, min_history_days: int) -> dict:
+                    today: date, min_history_days: int, forecasts_enabled: bool = False, api_enabled: bool = True) -> dict:
     """One requirement with its current value, source, gap, progress and forecast."""
     value, source, as_of = None, 'missing', None
     if manual and manual.get('value') is not None:
         value, source, as_of = float(manual['value']), 'official (owner-entered)', manual.get('as_of')
+    elif not api_enabled:
+        source = 'disabled (compliance review)'
     elif api and api.get('value') is not None:
         value, source, as_of = float(api['value']), 'estimate (API)', api.get('taken_at')
     progress = None if value is None or not target else min(100.0, value / target * 100.0)
@@ -98,7 +105,7 @@ def requirement_row(metric: str, target: float, manual: dict | None, api: dict |
            'as_of': as_of, 'progress_pct': None if progress is None else round(progress, 1),
            'gap': None if gap is None else round(gap, 2), 'met': value is not None and value >= target,
            'last_sync': api.get('taken_at') if api else None}
-    row.update(forecast(value, target, points, today, min_history_days))
+    row.update(forecast(value, target, points, today, min_history_days, enabled=forecasts_enabled))
     return row
 
 
@@ -112,10 +119,14 @@ def evaluate_channel(cfg: dict, today: date, manual: dict, api: dict, history: d
             continue
         reqs = _requirements(rule)
         rows = {}
+        comp = cfg.get('compliance', {})
         for metric, target in reqs.items():
             man_key, api_key = SOURCES.get(metric, (None, metric))
+            # Threshold estimates from the API are off until compliance is confirmed; raw counts stay visible.
+            api_ok = metric in RAW_METRICS or bool(comp.get('api_estimates_enabled'))
             rows[metric] = requirement_row(metric, float(target), manual.get(man_key) if man_key else None,
-                                           api.get(api_key), history.get(api_key, []), today, min_days)
+                                           api.get(api_key), history.get(api_key, []), today, min_days,
+                                           forecasts_enabled=bool(comp.get('forecasts_enabled')), api_enabled=api_ok)
         out['programs'][pname] = {
             'label': prog['label'], 'logic': prog['logic'], 'effective_from': rule['effective_from'],
             'verified': bool(rule.get('verified')), 'source': rule.get('source'),
@@ -172,6 +183,7 @@ def strategy(uploads: list[dict], cfg: dict, today: date, weeks: int = 4) -> dic
     'shorts' (our production record, 3 minutes or less), 'long_form' (over 3 minutes), 'uncertain' (not confirmed).
     Duration alone never makes a video a Short. uploads: [{published_at (date), classification, views}]."""
     t = cfg['strategy_targets']
+    derived_ok = bool(cfg.get('compliance', {}).get('derived_stats_enabled'))
     start = today - timedelta(days=7 * weeks)
     recent = [u for u in uploads if u.get('published_at') and start <= u['published_at'] <= today]
     out = {'weeks': weeks, 'types': {}}
@@ -183,7 +195,8 @@ def strategy(uploads: list[dict], cfg: dict, today: date, weeks: int = 4) -> dic
         out['types'][name] = {
             'uploads': len(items), 'per_week': round(per_week, 2), 'target_min': target['min'], 'target_max': target['max'],
             'on_target': target['min'] <= per_week <= target['max'] if target['max'] else per_week >= target['min'],
-            'median_views': median(views) if views else None, 'views_samples': len(views),
+            'median_views': (median(views) if views else None) if derived_ok else None,
+            'views_samples': len(views),
         }
     out['uncertain'] = sum(1 for u in recent if u.get('classification') not in ('shorts', 'long_form'))
     out['note'] = ('Shorts are counted only when our production record confirms them. Videos of 3 minutes or less from '

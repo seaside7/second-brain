@@ -162,3 +162,7 @@ Thresholds live in `config/youtube_monetization.json` (effective-dated; verify c
 ## Analytics on the VPS (2026-12-31)
 
 The server is the authoritative writer for YouTube analytics and manual YPP entries. The PC keeps publishing credentials and video production only. Read-only analytics tokens are encrypted on the server. Retention: raw statistics 30 days, daily aggregates 400 days, authorization re-check every 30 days, purge within 7 days of revocation. Not yet built: Telegram failure alerts from the server (needs the bot token on the server; not copied without approval).
+
+## Analytics closed (2026-12-31)
+
+Server-only analytics: daily 06:00 WIB sync, statistics every six hours, weekly authorization check, deleted-video check, Telegram alerts from the server, owner-entered official YPP values with history, compliance switches for derived metrics. Open items: confirm the YouTube Studio Earn URL pattern; accept the Analytics & Reporting use case before re-enabling forecasts or derived estimates; confirm the 400-day retention reading.

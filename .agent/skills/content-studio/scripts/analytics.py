@@ -153,6 +153,33 @@ def last_authorization_check(conn) -> dict:
     return {r['channel_key']: r['at'] for r in rows}
 
 
+def deleted_video_check(conn, *, svc_factory=None) -> dict:
+    """Videos we track that YouTube no longer returns are deleted: their API-derived rows are purged (policy III.E.4.g).
+    Our own production record (publication) is kept as it is."""
+    out = {}
+    for key, ids in _live_videos(conn).items():
+        run = _start(conn, 'deleted_check', key)
+        try:
+            svc = svc_factory(key) if svc_factory else _analytics_yt(key)
+            found = set()
+            for i in range(0, len(ids), 50):
+                resp = svc.videos().list(part='id', id=','.join(ids[i:i + 50])).execute()
+                found |= {it['id'] for it in resp.get('items', [])}
+            gone = sorted(set(ids) - found)
+            for vid in gone:
+                for t in ('yt_stats', 'yt_report', 'yt_upload'):
+                    conn.execute(f'DELETE FROM {t} WHERE video_id=?', (vid,))
+            _finish(conn, run, 'ok', {'checked': len(ids), 'deleted_on_youtube': gone})
+            out[key] = {'checked': len(ids), 'deleted': len(gone)}
+        except Y.AuthError as e:
+            _finish(conn, run, 'auth_revoked' if e.revoked else 'failed', {'error': str(e)})
+            out[key] = 'auth'
+        except Exception as e:  # noqa: BLE001
+            _finish(conn, run, 'failed', {'error': config.redact(f'{type(e).__name__}: {e}')[:200]})
+            out[key] = 'failed'
+    return out
+
+
 EXPORT_TABLES = ('yt_stats', 'yt_report', 'yt_snapshot', 'yt_upload', 'yt_manual', 'yt_sync_run')
 
 

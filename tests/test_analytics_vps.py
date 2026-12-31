@@ -142,6 +142,96 @@ class ManualEntryRules(Tmp):
             A.manual_set(self.conn, 'yt_en', 'shorts_qualified_views_90d', 1, '2027-02-30')
 
 
+class DeletedVideosAndAlerts(Tmp):
+    class VidYT:
+        def __init__(self, present):
+            self.present = present
+
+        def videos(self):
+            return self
+
+        def list(self, **kw):
+            self._ids = kw['id'].split(',')
+            return self
+
+        def execute(self):
+            return {'items': [{'id': i} for i in self._ids if i in self.present]}
+
+    def test_deleted_video_rows_are_purged_and_publication_kept(self):
+        self.conn.execute("INSERT INTO publication(episode, language, channel_key, file_path, file_sha256, idempotency_key, state, video_id, created_at, updated_at) "
+                          "VALUES ('EP001','en','yt_en','x','h','k1','verified','GONE1',?,?)", (A.schema.now(), A.schema.now()))
+        self.conn.execute("INSERT INTO yt_stats(channel_key, video_id, taken_at, views) VALUES ('yt_en','GONE1',?,5)", (A.schema.now(),))
+        res = A.deleted_video_check(self.conn, svc_factory=lambda k: self.VidYT(present=set()))
+        self.assertEqual(res['yt_en']['deleted'], 1)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM yt_stats WHERE video_id='GONE1'").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM publication WHERE video_id='GONE1'").fetchone()[0], 1)
+
+    def test_alert_is_sent_once_per_cause_per_day(self):
+        import analytics_vps as V
+        import tempfile as tf
+        import json as js
+        sent = []
+
+        class Resp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        import urllib.request as ur
+        old_open, old_settings, old_state = ur.urlopen, V._alert_settings, V.ALERT_STATE
+        tmpd = tf.mkdtemp()
+        try:
+            ur.urlopen = lambda req, data=None, timeout=20: (sent.append(1), Resp())[1]
+            V._alert_settings = lambda: ('123:TEST', '999')
+            V.ALERT_STATE = Path(tmpd) / 'alerts.json'
+            self.assertTrue(V.notify('stats:yt_en:failed', 'x'))
+            self.assertFalse(V.notify('stats:yt_en:failed', 'x'), 'the same cause is not repeated the same day')
+            self.assertEqual(len(sent), 1)
+        finally:
+            ur.urlopen, V._alert_settings, V.ALERT_STATE = old_open, old_settings, old_state
+
+    def test_no_alert_file_means_nothing_is_sent(self):
+        import analytics_vps as V
+        old = V._alert_settings
+        try:
+            V._alert_settings = lambda: (None, None)
+            self.assertFalse(V.notify('x', 'y'))
+        finally:
+            V._alert_settings = old
+
+
+class OwnerOnlyWrites(unittest.TestCase):
+    """Manual YPP entry and the refresh button are owner-only: other roles and Samudera mode are refused."""
+
+    class Handler:
+        def __init__(self, role, ws=None):
+            self.role, self.ws, self.path = role, ws, '/api/content-tracker/manual'
+            self.sent = []
+
+        def _read_json_body(self, limit=64 * 1024):
+            return {}
+
+        def _send_json(self, status, body):
+            self.sent.append((status, body))
+
+    def test_non_owner_is_refused(self):
+        sys.path.insert(0, str(ROOT / 'dashboard'))
+        import content_tracker_api as C
+        h = self.Handler('review')
+        C.route_post(h)
+        self.assertEqual(h.sent[0][0], 403)
+
+    def test_samudera_is_refused(self):
+        sys.path.insert(0, str(ROOT / 'dashboard'))
+        import content_tracker_api as C
+        h = self.Handler('owner', ws='samudera')
+        C.route_post(h)
+        self.assertEqual(h.sent[0][0], 403)
+
+
 class PcIsReadOnlyForAnalytics(unittest.TestCase):
     def test_pc_cli_refuses_analytics_writes(self):
         import studio

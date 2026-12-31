@@ -17,6 +17,9 @@ import analytics as A  # noqa: E402
 import schema  # noqa: E402
 
 CFG = M.load_config(ROOT / 'config' / 'youtube_monetization.json')
+import copy  # noqa: E402
+CFG_ON = copy.deepcopy(CFG)                       # same rules with the compliance switches on (tests the logic itself)
+CFG_ON['compliance'] = {'forecasts_enabled': True, 'api_estimates_enabled': True, 'derived_stats_enabled': True}
 TODAY = date(2026, 12, 31)
 FEB = date(2027, 2, 1)
 
@@ -46,8 +49,8 @@ class RulesByDate(unittest.TestCase):
 
 
 class Assessment(unittest.TestCase):
-    def evaluate(self, manual=None, api=None, history=None, today=TODAY):
-        return M.evaluate_channel(CFG, today, manual or {}, api or {}, history or {})
+    def evaluate(self, manual=None, api=None, history=None, today=TODAY, cfg=None):
+        return M.evaluate_channel(cfg or CFG_ON, today, manual or {}, api or {}, history or {})
 
     def test_missing_data_is_never_reported_as_eligible(self):
         out = self.evaluate()
@@ -87,20 +90,20 @@ class Assessment(unittest.TestCase):
 class Forecast(unittest.TestCase):
     def test_no_forecast_before_enough_history(self):
         pts = [(TODAY - timedelta(days=3), 100.0), (TODAY, 110.0)]
-        f = M.forecast(110.0, 200.0, pts, TODAY, 14)
+        f = M.forecast(110.0, 200.0, pts, TODAY, 14, enabled=True)
         self.assertIsNone(f['estimated_date'])
         self.assertIn('needs 14 days', f['reason'])
 
     def test_forecast_with_positive_growth_and_history(self):
         pts = [(TODAY - timedelta(days=20), 100.0), (TODAY, 140.0)]     # 2 per day
-        f = M.forecast(140.0, 200.0, pts, TODAY, 14)
+        f = M.forecast(140.0, 200.0, pts, TODAY, 14, enabled=True)
         self.assertEqual(f['daily_rate'], 2.0)
         self.assertEqual(f['estimated_date'], (TODAY + timedelta(days=30)).isoformat())
 
     def test_no_forecast_without_growth_or_when_reached(self):
         flat = [(TODAY - timedelta(days=20), 100.0), (TODAY, 100.0)]
-        self.assertIsNone(M.forecast(100.0, 200.0, flat, TODAY, 14)['estimated_date'])
-        self.assertEqual(M.forecast(250.0, 200.0, flat, TODAY, 14)['reason'], 'target already reached')
+        self.assertIsNone(M.forecast(100.0, 200.0, flat, TODAY, 14, enabled=True)['estimated_date'])
+        self.assertEqual(M.forecast(250.0, 200.0, flat, TODAY, 14, enabled=True)['reason'], 'target already reached')
 
 
 class Strategy(unittest.TestCase):
@@ -108,7 +111,7 @@ class Strategy(unittest.TestCase):
         uploads = [{'published_at': TODAY - timedelta(days=d), 'classification': 'shorts', 'views': 1000} for d in (1, 3, 5, 8, 10, 12, 15)]
         uploads += [{'published_at': TODAY - timedelta(days=6), 'classification': 'long_form', 'views': 300}]
         uploads += [{'published_at': TODAY - timedelta(days=2), 'classification': 'uncertain', 'views': 50}]
-        s = M.strategy(uploads, CFG, TODAY)
+        s = M.strategy(uploads, CFG_ON, TODAY)
         self.assertEqual(s['types']['shorts']['uploads'], 7)
         self.assertEqual(s['types']['shorts']['per_week'], 1.75)
         self.assertFalse(s['types']['shorts']['on_target'])
@@ -117,8 +120,12 @@ class Strategy(unittest.TestCase):
         self.assertEqual(s['uncertain'], 1, 'uncertain videos are counted separately, never as Shorts')
         self.assertEqual(s['types']['shorts']['median_views'], 1000)
 
+    def test_median_views_hidden_while_derived_stats_are_off(self):
+        uploads = [{'published_at': TODAY - timedelta(days=1), 'classification': 'shorts', 'views': 500}]
+        self.assertIsNone(M.strategy(uploads, CFG, TODAY)['types']['shorts']['median_views'])
+
     def test_uploads_outside_the_window_are_ignored(self):
-        s = M.strategy([{'published_at': TODAY - timedelta(days=60), 'classification': 'shorts', 'views': 1}], CFG, TODAY)
+        s = M.strategy([{'published_at': TODAY - timedelta(days=60), 'classification': 'shorts', 'views': 1}], CFG_ON, TODAY)
         self.assertEqual(s['types']['shorts']['uploads'], 0)
 
     def test_classifier_never_uses_duration_alone(self):
@@ -204,6 +211,25 @@ class SyncInputs(unittest.TestCase):
 
     def test_no_monetary_scope_is_used(self):
         self.assertFalse(any('monetary' in s for s in A.Y.SCOPES))
+
+
+class ComplianceSwitches(unittest.TestCase):
+    def test_api_threshold_estimates_are_off_but_official_values_show(self):
+        api = {'shorts_views_90d': {'value': 11000000, 'taken_at': 'x'}, 'subscribers': {'value': 1200, 'taken_at': 'x'}}
+        manual = {'shorts_qualified_views_90d': {'value': 9000000, 'as_of': '2026-12-31'}}
+        out = M.evaluate_channel(CFG, TODAY, manual, api, {})
+        rows = {r['metric']: r for r in out['programs']['ypp_entry']['requirements']}
+        self.assertEqual(rows['shorts_views_90d']['source'], 'official (owner-entered)')
+        self.assertIn(rows['subscribers']['current'], (1200.0,), 'raw subscriber counts stay visible')
+        api_only = M.evaluate_channel(CFG, TODAY, {}, {'shorts_views_90d': {'value': 11000000, 'taken_at': 'x'}}, {})
+        r = next(x for x in api_only['programs']['ypp_entry']['requirements'] if x['metric'] == 'shorts_views_90d')
+        self.assertIsNone(r['current'], 'an API-only threshold figure is not shown while estimates are off')
+        self.assertEqual(api_only['programs']['ypp_entry']['assessment']['status'], 'insufficient_data')
+
+    def test_forecasts_are_off_by_default(self):
+        f = M.forecast(100.0, 200.0, [(TODAY - timedelta(days=20), 80.0), (TODAY, 100.0)], TODAY, 14)
+        self.assertIsNone(f['estimated_date'])
+        self.assertIn('switched off', f['reason'])
 
 
 if __name__ == '__main__':

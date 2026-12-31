@@ -110,6 +110,7 @@
     <h2>7. Revocation and deletion</h2>
     <ul>
       <li><strong>Revoke access</strong>: open <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>, choose the AI Content Studio app, and remove access. Revocation stops all future API calls.</li>
+      <li><strong>Automatic checks</strong>: the server re-verifies each channel's access at least every 30 days (and weekly), removes the analytics data of any video that YouTube no longer returns, and sends the owner a Telegram message only when a sync fails or access expires. These messages contain channel names and status, not tokens or viewer data.</li>
       <li><strong>Delete YouTube analytics</strong>: data is deleted automatically under the retention periods above, or when access is revoked. The owner can remove a channel's analytics data at any time, and revoking access in the Google account permissions page triggers the deletion at the next authorization check, which runs at least every 30 days and within 7 days of revocation.</li>
       <li><strong>Delete local tokens</strong>: after revoking, the owner deletes the token files from the owner's computer.</li>
       <li><strong>Delete uploaded videos</strong>: the owner removes them in YouTube Studio. Deleting a video also removes its captions and thumbnail.</li>

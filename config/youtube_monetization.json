@@ -79,5 +79,11 @@
     "url_pattern": "https://studio.youtube.com/channel/{channel_id}/monetization",
     "verified": false,
     "note": "Pattern for the YouTube Studio monetization page. Not confirmed by opening the page; check the link opens the Earn tab for each channel."
+  },
+  "compliance": {
+    "forecasts_enabled": false,
+    "api_estimates_enabled": false,
+    "derived_stats_enabled": false,
+    "note": "Switched off until compliance is confirmed. Growth rates and estimated dates are derived metrics; the derived-metrics policy allows them only after the Analytics & Reporting use case is accepted. API-derived threshold estimates and median views are switched off with them. Official Earn values, manual YPP progress, subscriber counts and raw API counts stay visible."
   }
 }

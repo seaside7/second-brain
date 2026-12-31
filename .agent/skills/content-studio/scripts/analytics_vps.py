@@ -67,6 +67,64 @@ def acquire():
     return fh
 
 
+ALERT_ENV = config.REPO / '.agent' / 'workspaces' / 'personal' / 'alerts.env'
+ALERT_STATE = Path(os.environ.get('ANALYTICS_ALERT_STATE', '/tmp/second-brain-analytics-alerts.json'))
+ALERT_REPEAT_S = 24 * 3600
+
+
+def _alert_settings() -> tuple[str | None, str | None]:
+    """Bot token and owner chat ID from the server-only alerts file. Never printed, never logged."""
+    token = chat = None
+    try:
+        for line in ALERT_ENV.read_text(encoding='utf-8').splitlines():
+            k, _, v = line.partition('=')
+            if k.strip() == 'ALERT_TELEGRAM_BOT_TOKEN':
+                token = v.strip()
+            elif k.strip() == 'ALERT_TELEGRAM_CHAT_ID':
+                chat = v.strip()
+    except OSError:
+        pass
+    return token, chat
+
+
+def notify(key: str, text: str) -> bool:
+    """Send a failure or authorization-expiry alert to the owner's Telegram chat, at most once per cause per day.
+    Returns False if nothing was sent. The bot token only appears in the request URL, which is never logged."""
+    import json as _json
+    import urllib.parse
+    import urllib.request
+    token, chat = _alert_settings()
+    if not token or not chat:
+        log(f'alert not sent (no alerts file): {key}')
+        return False
+    now = datetime.now(timezone.utc).timestamp()
+    try:
+        state = _json.loads(ALERT_STATE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        state = {}
+    if now - state.get(key, 0) < ALERT_REPEAT_S:
+        return False
+    body = urllib.parse.urlencode({'chat_id': chat, 'text': text[:900], 'disable_web_page_preview': 'true'}).encode()
+    try:
+        with urllib.request.urlopen(f'https://api.telegram.org/bot{token}/sendMessage', data=body, timeout=20) as r:
+            ok = r.status == 200
+    except Exception as e:  # noqa: BLE001 - redacted: the URL contains the token
+        log(f'alert failed for {key}: {type(e).__name__}')
+        return False
+    if ok:
+        state[key] = now
+        ALERT_STATE.write_text(_json.dumps(state), encoding='utf-8')
+    return ok
+
+
+def _alert_for(result: dict, label: str) -> None:
+    for ch, status in (result or {}).items():
+        if isinstance(status, str) and status not in ('ok', 'partial'):
+            kind = 'authorization expired or revoked' if status == 'auth_revoked' else 'sync failed'
+            notify(f'{label}:{ch}:{status}', f'Content Studio alert: {label} for {ch} {kind} ({status}). '
+                                             f'Check the Content Tracker; data is not guessed.')
+
+
 def run(cmd: str, args) -> int:
     conn = schema.open_db(db_path())
     try:
@@ -77,11 +135,19 @@ def run(cmd: str, args) -> int:
             res = {'stats': A.sync_stats(conn)}
             res['reports'] = A.sync_reports(conn)
             res['authorization'] = A.authorization_check(conn)
+            res['deleted_videos'] = A.deleted_video_check(conn)
             res['prune'] = A.prune(conn)
+            _alert_for(res['stats'], 'statistics sync')
+            _alert_for(res['reports'], 'analytics report sync')
+            _alert_for(res['authorization'], 'authorization check')
         elif cmd == 'stats':
             res = {'stats': A.sync_stats(conn)}
         elif cmd == 'auth-check':
             res = {'authorization': A.authorization_check(conn)}
+            _alert_for(res['authorization'], 'authorization check')
+        elif cmd == 'test-alert':
+            res = {'test_alert_sent': notify('test', 'Content Studio: analytics alerts are configured on the server. '
+                                                    'This is a test message; no action is needed.')}
         elif cmd == 'prune':
             res = A.prune(conn)
         elif cmd == 'purge':
@@ -104,7 +170,7 @@ def run(cmd: str, args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
-    for c in ('status', 'sync-all', 'stats', 'auth-check', 'prune'):
+    for c in ('status', 'sync-all', 'stats', 'auth-check', 'prune', 'test-alert'):
         sub.add_parser(c)
     pu = sub.add_parser('purge')
     pu.add_argument('--channel', required=True, choices=['yt_en', 'yt_id'])

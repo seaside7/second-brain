@@ -335,7 +335,8 @@ window.Tabs.content = (() => {
     const bar = r.progress_pct == null ? '' :
       `<div class="ct-prog" role="img" aria-label="${r.progress_pct}% of target"><span style="width:${r.progress_pct}%"></span></div>`;
     const tag = r.source.startsWith('official') ? '<span class="ct-tag off">official</span>' :
-                r.source.startsWith('estimate') ? '<span class="ct-tag est">estimate</span>' : '<span class="ct-tag">missing</span>';
+                r.source.startsWith('estimate') ? '<span class="ct-tag est">estimate</span>' :
+                r.source.startsWith('disabled') ? '<span class="ct-tag">disabled pending compliance review</span>' : '<span class="ct-tag">missing</span>';
     let fc;
     if (r.estimated_date) fc = `Estimated date ${esc(r.estimated_date)} (${num(r.daily_rate)} per day, ${r.history_days} days of history)`;
     else fc = `No estimated date: ${esc(r.reason || '')}`;
@@ -359,7 +360,7 @@ window.Tabs.content = (() => {
       const t = st.types[k];
       return `<div class="ct-row"><span class="lbl">${esc(label)}: ${num(t.uploads)} in ${st.weeks} weeks (${t.per_week}/week)</span>
         <span>target ${t.target_min}${t.target_max && t.target_max !== t.target_min ? '-' + t.target_max : ''}/week ${t.on_target ? '<span class="ct-tag off">on target</span>' : '<span class="ct-tag est">off target</span>'}</span></div>
-        <div class="ct-note">Median public views: ${t.median_views == null ? 'not enough data' : num(t.median_views)} (${num(t.views_samples)} videos)</div>`;
+        <div class="ct-note">Median public views: ${t.median_views == null ? (t.views_samples ? 'hidden pending compliance review' : 'not enough data') : num(t.median_views)} (${num(t.views_samples)} videos)</div>`;
     };
     return `<div><h4>Publishing vs strategy</h4>${row('shorts', 'Shorts')}${row('long_form', 'Long-form')}
       <div class="ct-note">${esc(st.note)}${st.unclassified ? ' Unclassified uploads: ' + num(st.unclassified) + '.' : ''}</div></div>`;
