@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy - AI Content Studio</title>
+  <meta name="description" content="How AI Content Studio accesses, uses, stores, shares, retains and deletes Google and YouTube API data.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://contentstudio.itsmesaid.id/privacy">
+  <meta name="theme-color" content="#0A0A0B">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">AI Content Studio</a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/privacy" aria-current="page">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="doc wrap">
+    <h1>Privacy Policy</h1>
+    <p class="updated">Last updated: 31 December 2026</p>
+
+    <p>This policy explains how AI Content Studio ("the Studio", "we") handles information, including data received from Google and YouTube APIs. The Studio is a private production tool operated by its owner, Said Iskandar, for the owner's own YouTube channels. It is not offered to the public and does not create accounts for other people.</p>
+
+    <h2>1. Summary</h2>
+    <ul>
+      <li>The Studio connects to YouTube only through the owner's own Google authorization, and only to channels the owner controls.</li>
+      <li>Uploaded videos are always set to <strong>private</strong>. The Studio never makes a video public or unlisted.</li>
+      <li>The Studio does not read YouTube Analytics, comments, subscriber lists, watch history, or Google profile information (name, email, or photo).</li>
+      <li>YouTube data is not sold, used for advertising, or sent to AI model providers.</li>
+      <li>The owner can revoke access at any time (section 7).</li>
+    </ul>
+
+    <h2>2. Google and YouTube data we access</h2>
+    <p>The Studio requests two OAuth scopes, one authorization per YouTube channel:</p>
+    <table>
+      <thead><tr><th>Scope</th><th>Why it is requested</th></tr></thead>
+      <tbody>
+        <tr><td><code>https://www.googleapis.com/auth/youtube.upload</code></td><td>Upload private videos to the owner's channel.</td></tr>
+        <tr><td><code>https://www.googleapis.com/auth/youtube.force-ssl</code></td><td>Set the custom thumbnail and upload caption (subtitle) files for those videos, and read back their processing status.</td></tr>
+      </tbody>
+    </table>
+    <p>The Studio reads only the following from the YouTube Data API:</p>
+    <ul>
+      <li><strong>Channel identity</strong>: the channel ID, title and handle of the authorized channel. Before a token is saved, the Studio checks that the authorized channel is the expected channel.</li>
+      <li><strong>Upload status</strong>: the processing and privacy status of videos the Studio uploaded, and the caption tracks attached to them.</li>
+      <li><strong>Upload list</strong>: the titles and IDs of the channel's 25 most recent uploads, used only to recover an interrupted upload so that the same video is not uploaded twice.</li>
+    </ul>
+    <p>The Studio does not request Google profile or email scopes, and it does not read YouTube Analytics, comments, subscriber data or watch history.</p>
+
+    <h2>3. How we use this data</h2>
+    <ul>
+      <li>To upload finished, owner-approved videos as private videos, with captions and a thumbnail.</li>
+      <li>To confirm that each upload belongs to the expected channel, and to refuse writes to any other channel.</li>
+      <li>To check processing status, and to recover an interrupted upload without uploading the same video twice.</li>
+    </ul>
+    <p>We do not use Google user data for advertising, for profiling, or to train AI models. We do not transfer it to third parties except where needed to operate the features described here (section 5).</p>
+
+    <h2>4. Where data is stored</h2>
+    <table>
+      <thead><tr><th>Data</th><th>Location</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>OAuth tokens (one file per channel)</td><td>The owner's computer only</td><td>Kept in files excluded from version control. Never copied to the web server, the dashboard, Telegram or any AI provider.</td></tr>
+        <tr><td>Production database (jobs, approvals, publication records, YouTube video and channel IDs, cost records)</td><td>The owner's computer</td><td>The source of truth.</td></tr>
+        <tr><td>Database snapshot for the owner's private dashboard</td><td>Owner's private web server</td><td>A copy of the production database, excluding the web cache. It contains no OAuth tokens and no media files. It is available only after the owner signs in to the private dashboard.</td></tr>
+        <tr><td>Video, audio and image files</td><td>The owner's computer</td><td>Not uploaded to the web server.</td></tr>
+      </tbody>
+    </table>
+    <p>Access to the owner's computer and the private server is limited to the owner. Data is transmitted over HTTPS.</p>
+
+    <h2>5. Who receives data (third parties)</h2>
+    <p>The Studio sends data to the following services, only to perform the steps described on this site. We do not sell data.</p>
+    <table>
+      <thead><tr><th>Recipient</th><th>What is sent</th></tr></thead>
+      <tbody>
+        <tr><td>YouTube / Google</td><td>The approved private video file, metadata, thumbnail and caption files, and the API requests in section 2.</td></tr>
+        <tr><td>Telegram (private bot and chat restricted to the owner)</td><td>Review previews, thumbnails, cost estimates and status messages.</td></tr>
+        <tr><td>Text model provider configured by the owner (currently OpenAI or DeepSeek)</td><td>Research notes, script and storyboard prompts. YouTube data is not included.</td></tr>
+        <tr><td>OpenAI (image description)</td><td>Reference images used to describe visuals.</td></tr>
+        <tr><td>Google Cloud Text-to-Speech</td><td>Narration text.</td></tr>
+        <tr><td>ElevenLabs</td><td>Narration text, where that voice provider is enabled.</td></tr>
+        <tr><td>Higgsfield</td><td>Scene prompts and reference images for video generation, where enabled.</td></tr>
+        <tr><td>Public source websites (e.g. quran.com, sefaria.org)</td><td>Requests for public texts. These contain search terms, not personal data.</td></tr>
+      </tbody>
+    </table>
+    <p>Each provider handles data under its own terms. The Studio does not send Google or YouTube user data to these providers.</p>
+
+    <h2>6. Retention</h2>
+    <ul>
+      <li><strong>OAuth tokens</strong> are kept until the owner revokes access or deletes the token file.</li>
+      <li><strong>Production records and the dashboard snapshot</strong> are kept until the owner deletes them.</li>
+      <li><strong>Temporary render and cache files</strong> are kept on the owner's computer. They are removed manually by the owner; the Studio does not yet delete them automatically.</li>
+      <li><strong>The public website</strong> does not collect personal data. The web server keeps standard access logs (IP address, time, page requested) for security and operation, rotated on the server's normal schedule.</li>
+    </ul>
+
+    <h2>7. Revocation and deletion</h2>
+    <ul>
+      <li><strong>Revoke access</strong>: open <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>, choose the AI Content Studio app, and remove access. Revocation stops all future API calls.</li>
+      <li><strong>Delete local tokens</strong>: after revoking, the owner deletes the token files from the owner's computer.</li>
+      <li><strong>Delete uploaded videos</strong>: the owner removes them in YouTube Studio. Deleting a video also removes its captions and thumbnail.</li>
+      <li><strong>Delete records</strong>: the owner deletes production records from the local database and re-syncs the dashboard snapshot.</li>
+      <li><strong>Request deletion from us</strong>: see the contact details in section 10.</li>
+    </ul>
+
+    <h2>8. Security</h2>
+    <ul>
+      <li>OAuth tokens are excluded from version control and are never shown in logs, Telegram messages or the dashboard.</li>
+      <li>Before saving a token, and before every upload, the Studio checks that the token belongs to the expected channel.</li>
+      <li>Telegram approvals are accepted only from the owner's allowlisted account and chat.</li>
+      <li>The private dashboard requires sign-in. This public website has no sign-in, no forms and no cookies.</li>
+    </ul>
+
+    <h2>9. Our use of Google user data</h2>
+    <p>Our use and transfer of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including its Limited Use requirements, and the <a href="https://developers.google.com/youtube/terms/developer-policies" rel="noopener">YouTube API Services Developer Policies</a>. Use of YouTube data is also governed by the <a href="https://www.youtube.com/t/terms" rel="noopener">YouTube Terms of Service</a> and the <a href="https://policies.google.com/privacy" rel="noopener">Google Privacy Policy</a>.</p>
+
+    <h2>10. Children, changes and contact</h2>
+    <p>The Studio is not directed to children. Every upload is set to "not made for kids". We may update this policy; the date above shows the latest version.</p>
+    <p>Contact for privacy questions or deletion requests: <strong>[contact email to be added before Google review]</strong>.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>&copy; 2026 AI Content Studio</span>
+      <nav aria-label="Legal">
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

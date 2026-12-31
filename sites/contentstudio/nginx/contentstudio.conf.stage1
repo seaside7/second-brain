@@ -1,0 +1,16 @@
+# Stage 1: plain HTTP only, used to obtain the certificate via the ACME webroot challenge.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name contentstudio.itsmesaid.id;
+
+    root /var/www/contentstudio;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/contentstudio;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
