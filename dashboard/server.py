@@ -3818,6 +3818,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             # deny them.
             self._samudera_denied(self.path)
             return
+        if self.path.startswith('/api/content-tracker/'):
+            sess = self._session() or {}
+            self.role = sess.get('role') or access_mod.OWNER
+            content_tracker_api.route_post(self)
+            return
         if self.path == '/api/toggle':
             self._handle_toggle()
         elif self.path == '/api/action':

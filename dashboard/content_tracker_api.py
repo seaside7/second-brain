@@ -24,6 +24,12 @@ from urllib.parse import parse_qs, urlsplit
 REPO = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get('STUDIO_DB_PATH',
                               REPO / '.agent' / 'workspaces' / 'personal' / 'state' / 'content_studio.db'))
+ANALYTICS_DB_PATH = Path(os.environ.get('ANALYTICS_DB_PATH',
+                                        REPO / '.agent' / 'workspaces' / 'personal' / 'state' / 'analytics.db'))
+SCRIPTS = REPO / '.agent' / 'skills' / 'content-studio' / 'scripts'
+REFRESH_STAMP = REPO / '.agent' / 'workspaces' / 'personal' / 'state' / 'analytics_refresh.stamp'
+REFRESH_LOG = REPO / '.agent' / 'workspaces' / 'personal' / 'state' / 'analytics_sync.log'
+REFRESH_COOLDOWN_S = 600
 TOKEN_ENV = REPO / '.agent' / 'skills' / 'content-studio' / 'token.env'
 CAP_DEFAULTS = {'MAX_MONTHLY_BUDGET_IDR': 1500000.0, 'MAX_JOB_COST_IDR': 75000.0}
 
@@ -66,6 +72,14 @@ def _conn():
     if not DB_PATH.exists():
         return None
     c = sqlite3.connect(f'file:{DB_PATH.as_posix()}?mode=ro', uri=True, timeout=5)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def _analytics_conn():
+    if not ANALYTICS_DB_PATH.exists():
+        return None
+    c = sqlite3.connect(f'file:{ANALYTICS_DB_PATH.as_posix()}?mode=ro', uri=True, timeout=5)
     c.row_factory = sqlite3.Row
     return c
 
@@ -292,7 +306,15 @@ def _freshness(conn) -> dict:
     return {'runs': out, 'stats_taken_at': last_stats}
 
 
-def analytics(conn, channel: str | None, episode: str | None) -> dict:
+def _conn_has_events(conn) -> bool:
+    try:
+        conn.execute('SELECT 1 FROM usage_event LIMIT 1')
+        return True
+    except sqlite3.Error:
+        return False
+
+
+def analytics(conn, channel: str | None, episode: str | None, cost_conn=None) -> dict:
     """Phase F1 YouTube analytics for the owner. Values are shown as the API reports them; manual figures carry their
     as-of date; nothing here is a derived YouTube metric. Costs come from the production ledger, not YouTube."""
     chans = [dict(r) for r in conn.execute('SELECT key, display_name, language, external_id FROM channel ORDER BY key')]
@@ -303,7 +325,7 @@ def analytics(conn, channel: str | None, episode: str | None) -> dict:
     sel = [v for v in all_vids if (channel in (None, '', 'all') or v['channel_key'] == channel)
            and (episode in (None, '', 'all') or v['episode'] == episode)]
     chan_keys = sorted({v['channel_key'] for v in sel}) if channel in (None, '', 'all') else [channel]
-    cost_rows = conn.execute(_EVENTS + ' ORDER BY u.id').fetchall()
+    cost_rows = (cost_conn or conn).execute(_EVENTS + ' ORDER BY u.id').fetchall() if (cost_conn or _conn_has_events(conn)) else []
     costs = {}
     for ep in sorted({v['episode'] for v in sel} if episode in (None, '', 'all') else {episode}):
         costs[ep] = _aggregate([r for r in cost_rows if r['episode'] == ep])
@@ -360,7 +382,20 @@ def monetization(conn, today=None) -> dict:
             uploads.append({'published_at': _date.fromisoformat(r['published_at'][:10]) if r['published_at'] else None,
                             'duration_s': r['duration_s'], 'views': r['views'], 'classification': r['classification']})
         evaluation = M.evaluate_channel(cfg, today, manual, api, history)
+        ext = conn.execute('SELECT external_id FROM channel WHERE key=?', (key,)).fetchone()[0]
+        history_rows = [dict(r) for r in conn.execute(
+            'SELECT metric, value, as_of, note, entered_at FROM yt_manual WHERE channel_key=? ORDER BY id DESC LIMIT 20', (key,))]
+        auth = {r['channel_key']: r['at'] for r in conn.execute(
+            "SELECT channel_key, MAX(finished_at) AS at FROM yt_sync_run WHERE kind='auth_check' AND status='ok' GROUP BY channel_key")}
+        failures = [dict(r) for r in conn.execute(
+            "SELECT kind, status, finished_at FROM yt_sync_run WHERE channel_key=? AND status NOT IN ('ok','running') "
+            "ORDER BY id DESC LIMIT 5", (key,))]
         channels.append({'key': key, 'name': ch['display_name'], 'language': ch['language'], **evaluation,
+                         'earn_url': (cfg.get('earn_page') or {}).get('url_pattern', '').format(channel_id=ext) if ext else None,
+                         'earn_url_verified': bool((cfg.get('earn_page') or {}).get('verified')),
+                         'manual_history': history_rows,
+                         'last_authorization_check': auth.get(key),
+                         'recent_failures': failures,
                          'strategy': M.strategy(uploads, cfg, today),
                          'last_sync': {'statistics': fresh['stats_taken_at'], 'reports': report_finished.get(key)}})
     return {'as_of_day': today.isoformat(), 'config': {'last_checked': cfg.get('last_checked'),
@@ -385,9 +420,33 @@ def route_get(handler) -> None:
         if path == '/api/content-tracker/summary':
             _ok(handler, summary(conn))
         elif path == '/api/content-tracker/monetization':
-            _ok(handler, monetization(conn))
+            ac = _analytics_conn()
+            if ac is None:
+                _ok(handler, {'empty': True, 'note': 'Analytics database not on this server yet.', 'channels': []})
+                return
+            try:
+                _ok(handler, monetization(ac))
+            finally:
+                ac.close()
         elif path == '/api/content-tracker/analytics':
-            _ok(handler, analytics(conn, (qs.get('channel') or 'all').strip(), (qs.get('episode') or 'all').strip()))
+            ac = _analytics_conn()
+            if ac is None:
+                _ok(handler, {'empty': True, 'note': 'Analytics database not on this server yet.', 'videos': [],
+                              'channels_detail': [], 'costs': {}})
+                return
+            try:
+                _ok(handler, analytics(ac, (qs.get('channel') or 'all').strip(), (qs.get('episode') or 'all').strip(),
+                                       cost_conn=conn))
+            finally:
+                ac.close()
+        elif path == '/api/content-tracker/manual-history':
+            ac = _analytics_conn()
+            rows = [] if ac is None else [dict(r) for r in ac.execute(
+                'SELECT id, channel_key, metric, value, as_of, note, entered_at FROM yt_manual '
+                'WHERE channel_key=? ORDER BY id DESC LIMIT 200', ((qs.get('channel') or 'yt_en'),))]
+            if ac is not None:
+                ac.close()
+            _ok(handler, {'history': rows})
         elif path == '/api/content-tracker/episode':
             code = (qs.get('code') or '').strip()
             if not code or len(code) > 40:
@@ -404,3 +463,64 @@ def route_get(handler) -> None:
     finally:
         if conn is not None:
             conn.close()
+
+
+def route_post(handler) -> None:
+    """Owner-only writes: official YPP figures (manual history is kept) and a manual analytics refresh."""
+    import json as _json
+    from datetime import timedelta as _td
+    if getattr(handler, 'ws', None) == 'samudera' or getattr(handler, 'role', 'owner') != 'owner':
+        _err(handler, 403, 'Owner only')
+        return
+    path = urlsplit(handler.path).path
+    body = handler._read_json_body()
+    try:
+        if path == '/api/content-tracker/manual':
+            import sys as _sys
+            if str(SCRIPTS) not in _sys.path:
+                _sys.path.insert(0, str(SCRIPTS))
+            import analytics as A
+            import schema
+            ch = str(body.get('channel') or '')
+            metric = str(body.get('metric') or '')
+            if metric not in A.MANUAL_METRICS:
+                _err(handler, 400, 'unknown metric')
+                return
+            try:
+                value = float(body.get('value'))
+            except (TypeError, ValueError):
+                _err(handler, 400, 'value must be a number')
+                return
+            conn = schema.open_db(ANALYTICS_DB_PATH)
+            try:
+                A.manual_set(conn, ch, metric, value, str(body.get('as_of') or ''), str(body.get('note') or '')[:300] or None)
+            except ValueError as e:
+                _err(handler, 400, str(e))
+                return
+            finally:
+                conn.close()
+            _ok(handler, {'saved': True, 'channel': ch, 'metric': metric})
+        elif path == '/api/content-tracker/refresh':
+            now = datetime.now(timezone.utc)
+            last = REFRESH_STAMP.stat().st_mtime if REFRESH_STAMP.exists() else 0
+            if now.timestamp() - last < REFRESH_COOLDOWN_S:
+                _err(handler, 429, 'A refresh ran recently; try again in a few minutes.')
+                return
+            import subprocess as _sp
+            REFRESH_STAMP.parent.mkdir(parents=True, exist_ok=True)
+            REFRESH_STAMP.write_text(now.isoformat(), encoding='utf-8')
+            with open(REFRESH_LOG, 'a', encoding='utf-8') as log:
+                log.write(f'{now.isoformat()} manual refresh requested by owner\n')
+            _sp.Popen([_sys_executable(), str(SCRIPTS / 'analytics_vps.py'), 'sync-all'], cwd=str(REPO),
+                      stdout=open(REFRESH_LOG, 'a', encoding='utf-8'), stderr=_sp.STDOUT, start_new_session=True)
+            _ok(handler, {'started': True, 'at': now.isoformat()})
+        else:
+            _err(handler, 404, 'Unknown content-tracker route')
+    except Exception as e:  # pragma: no cover
+        traceback.print_exc()
+        _err(handler, 500, f'content tracker write failed: {e}')
+
+
+def _sys_executable() -> str:
+    import sys as _sys
+    return _sys.executable

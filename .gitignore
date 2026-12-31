@@ -95,3 +95,11 @@ docs/bimstamp.png
 # AI Content Studio credentials (service accounts, OAuth clients)
 .agent/skills/content-studio/*.json
 .agent/workspaces/*/youtube_client_secret*.json
+
+# Encrypted analytics tokens and the server encryption key (never committed)
+.agent/workspaces/*/token_*.enc
+.agent/workspaces/*/analytics.key
+.agent/workspaces/*/token_*.tmp
+
+# Any OAuth client secret in workspace folders (publishing and analytics clients)
+.agent/workspaces/*/*client_secret*.json

@@ -74,5 +74,10 @@
   "forecast": {
     "min_history_days": 14,
     "note": "An estimated achievement date is shown only when at least min_history_days of snapshots exist and the growth rate is positive."
+  },
+  "earn_page": {
+    "url_pattern": "https://studio.youtube.com/channel/{channel_id}/monetization",
+    "verified": false,
+    "note": "Pattern for the YouTube Studio monetization page. Not confirmed by opening the page; check the link opens the Earn tab for each channel."
   }
 }

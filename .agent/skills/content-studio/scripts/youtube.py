@@ -116,6 +116,70 @@ def service(key: str, *, client_factory=None):
     return build('youtube', 'v3', credentials=credentials(key), cache_discovery=False)
 
 
+# ── analytics credentials: separate client, separate tokens, read-only scopes (publishing is untouched) ──
+ANALYTICS_SCOPES = ['https://www.googleapis.com/auth/youtube.readonly',
+                    'https://www.googleapis.com/auth/yt-analytics.readonly']
+
+
+def analytics_client_secret() -> Path:
+    return Path(config.get('ANALYTICS_CLIENT_SECRET_FILE') or
+                config.REPO / '.agent' / 'workspaces' / 'personal' / 'analytic_youtube_client_secret.json')
+
+
+def analytics_token_path(key: str) -> Path:
+    return config.REPO / '.agent' / 'workspaces' / 'personal' / f'token_analytics_{key}.json'
+
+
+def authorize_analytics(conn, key: str, *, out=print) -> dict:
+    """Read-only analytics authorization for one channel. Saves token_analytics_<key>.json only after the
+    authorized channel is proven to be the expected one. The publishing token is never read or written here."""
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    from googleapiclient.discovery import build
+    exp = EXPECTED[key]
+    flow = InstalledAppFlow.from_client_secrets_file(str(analytics_client_secret()), ANALYTICS_SCOPES)
+    out(f'Opening the browser for {exp["title"]} (analytics, read-only): sign in with the channel owner Google account '
+        f'and pick "{exp["title"]}".')
+    creds = flow.run_local_server(port=0, open_browser=True, prompt='consent select_account', access_type='offline',
+                                  authorization_prompt_message='If the browser did not open, visit: {url}',
+                                  success_message='Authorized. You can close this tab and return to Claude Code.')
+    svc = build('youtube', 'v3', credentials=creds, cache_discovery=False)
+    items = svc.channels().list(part='id,snippet', mine=True).execute().get('items', [])
+    if not items:
+        raise AuthError('The authorized account has no YouTube channel; nothing saved.')
+    ch = items[0]
+    title, cid = ch['snippet']['title'], ch['id']
+    if exp['id'] and cid != exp['id']:
+        raise AuthError(f'Wrong channel authorized: got "{title}" ({cid}), expected "{exp["title"]}". Token NOT saved.')
+    if not creds.refresh_token:
+        raise AuthError('Google returned no refresh token; run again (consent screen must be shown).')
+    import secure_store
+    p = analytics_token_path(key)
+    stored = secure_store.write_secret(p, creds.to_json())
+    return {'channel_id': cid, 'title': title, 'token_file': stored.name, 'scopes': list(creds.scopes or [])}
+
+
+def analytics_credentials(key: str):
+    """Refreshed read-only analytics credentials for a channel (encrypted at rest). Raises AuthError
+    (revoked=True on invalid_grant)."""
+    import json
+    import secure_store
+    from google.auth.exceptions import RefreshError
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    p = analytics_token_path(key)
+    if not secure_store.exists(p):
+        raise AuthError(f'No analytics token for {key}; run "studio.py analytics auth {key}" once.')
+    creds = Credentials.from_authorized_user_info(json.loads(secure_store.read_secret(p)), ANALYTICS_SCOPES)
+    if not creds.valid:
+        try:
+            creds.refresh(Request())
+        except RefreshError as e:
+            raise AuthError(f'Analytics token for {key} expired or was revoked ({config.redact(str(e))[:120]}); '
+                            f're-run "studio.py analytics auth {key}".', revoked='invalid_grant' in str(e))
+        secure_store.write_secret(p, creds.to_json())
+    return creds
+
+
 def assert_channel(conn, svc, key: str) -> str:
     """Refuse any write unless the token's channel is exactly the stored channel id for `key`."""
     stored = conn.execute('SELECT external_id FROM channel WHERE key=?', (key,)).fetchone()

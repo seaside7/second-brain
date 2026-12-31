@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily YouTube analytics sync at 06:00 WIB
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 Asia/Jakarta
+Persistent=true
+Unit=second-brain-analytics-daily.service
+
+[Install]
+WantedBy=timers.target

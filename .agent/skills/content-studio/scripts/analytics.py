@@ -99,16 +99,102 @@ def purge_channel(conn, channel_key: str, reason: str) -> dict:
 
 
 def prune(conn, *, days: int | None = None, now_utc: datetime | None = None) -> dict:
-    days = days if days is not None else config.get_int('YT_API_RETENTION_DAYS')
-    cutoff = ((now_utc or datetime.now(timezone.utc)) - timedelta(days=days)).replace(microsecond=0).isoformat()
+    """Retention: raw six-hourly statistics after YT_STATS_RAW_DAYS; daily aggregates and snapshots after
+    YT_API_RETENTION_DAYS (400 by default). Upload rows are already limited to 30 days."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    raw_days = config.get_int('YT_STATS_RAW_DAYS')
+    keep_days = days if days is not None else config.get_int('YT_API_RETENTION_DAYS')
+    raw_cut = (now_utc - timedelta(days=raw_days)).replace(microsecond=0).isoformat()
+    keep_cut = (now_utc - timedelta(days=keep_days)).replace(microsecond=0).isoformat()
     run = _start(conn, 'prune', None)
-    n_stats = conn.execute('DELETE FROM yt_stats WHERE taken_at < ?', (cutoff,)).rowcount
-    n_rep = conn.execute('DELETE FROM yt_report WHERE fetched_at < ?', (cutoff,)).rowcount
-    n_snap = conn.execute('DELETE FROM yt_snapshot WHERE taken_at < ?', (cutoff,)).rowcount
-    n_up = conn.execute('DELETE FROM yt_upload WHERE fetched_at < ?', (cutoff,)).rowcount
-    detail = {'retention_days': days, 'stats_rows': n_stats, 'report_rows': n_rep, 'snapshot_rows': n_snap, 'upload_rows': n_up}
+    n_stats = conn.execute('DELETE FROM yt_stats WHERE taken_at < ?', (raw_cut,)).rowcount
+    n_rep = conn.execute('DELETE FROM yt_report WHERE fetched_at < ?', (keep_cut,)).rowcount
+    n_snap = conn.execute('DELETE FROM yt_snapshot WHERE taken_at < ?', (keep_cut,)).rowcount
+    n_up = conn.execute('DELETE FROM yt_upload WHERE fetched_at < ?', (raw_cut,)).rowcount
+    detail = {'raw_days': raw_days, 'retention_days': keep_days, 'stats_rows': n_stats, 'report_rows': n_rep,
+              'snapshot_rows': n_snap, 'upload_rows': n_up}
     _finish(conn, run, 'ok', detail)
     return detail
+
+
+def authorization_check(conn, *, cred_factory=None) -> dict:
+    """Every channel's read-only authorization is re-verified (refresh + channels.list) at least every
+    YT_AUTH_RECHECK_DAYS. A refused refresh token means the user revoked access: the channel's API data is purged."""
+    out = {}
+    for ch in conn.execute("SELECT key FROM channel WHERE platform='youtube' ORDER BY key").fetchall():
+        key = ch['key']
+        run = _start(conn, 'auth_check', key)
+        try:
+            creds = cred_factory(key) if cred_factory else Y.analytics_credentials(key)
+            from googleapiclient.discovery import build
+            items = build('youtube', 'v3', credentials=creds, cache_discovery=False).channels().list(
+                part='id', mine=True).execute().get('items', [])
+            stored = conn.execute('SELECT external_id FROM channel WHERE key=?', (key,)).fetchone()[0]
+            if not items or items[0]['id'] != stored:
+                raise Y.AuthError(f'authorized channel does not match the stored channel for {key}')
+            _finish(conn, run, 'ok', {'verified_channel': stored, 'scopes': list(creds.scopes or [])})
+            out[key] = 'ok'
+        except Y.AuthError as e:
+            status = 'auth_revoked' if e.revoked else 'failed'
+            _finish(conn, run, status, {'error': config.redact(str(e))[:200]})
+            if e.revoked:
+                purge_channel(conn, key, 'authorization revoked (found at the 30-day check)')
+            out[key] = status
+        except Exception as e:  # noqa: BLE001
+            _finish(conn, run, 'failed', {'error': config.redact(f'{type(e).__name__}: {e}')[:200]})
+            out[key] = 'failed'
+    return out
+
+
+def last_authorization_check(conn) -> dict:
+    """channel -> timestamp of the last successful authorization check (drives the 30-day rule and the dashboard)."""
+    rows = conn.execute("SELECT channel_key, MAX(finished_at) AS at FROM yt_sync_run WHERE kind='auth_check' AND status='ok' "
+                        "GROUP BY channel_key").fetchall()
+    return {r['channel_key']: r['at'] for r in rows}
+
+
+EXPORT_TABLES = ('yt_stats', 'yt_report', 'yt_snapshot', 'yt_upload', 'yt_manual', 'yt_sync_run')
+
+
+def export_yt(conn) -> dict:
+    """Every analytics row (no tokens, no media, no production data). Used once to carry existing records to the VPS."""
+    out = {}
+    for t in EXPORT_TABLES:
+        cols = [r[1] for r in conn.execute(f'PRAGMA table_info({t})')]
+        out[t] = [dict(zip(cols, r)) for r in conn.execute(f'SELECT * FROM {t} ORDER BY rowid')]
+    return out
+
+
+def import_yt(conn, data: dict) -> dict:
+    """Append exported analytics rows. Refuses to import the same export twice (fingerprint in the run log)."""
+    import hashlib
+    import json as _json
+    fp = hashlib.sha256(_json.dumps(data, sort_keys=True, default=str).encode('utf-8')).hexdigest()
+    if conn.execute("SELECT 1 FROM yt_sync_run WHERE kind='import' AND detail LIKE ?", (f'%{fp}%',)).fetchone():
+        return {'skipped': 'this export was already imported', 'fingerprint': fp[:12]}
+    counts = {}
+    for t in EXPORT_TABLES:
+        rows = data.get(t) or []
+        cols = [r[1] for r in conn.execute(f'PRAGMA table_info({t})') if r[1] != 'id']
+        for row in rows:
+            conn.execute(f'INSERT INTO {t} ({",".join(cols)}) VALUES ({",".join("?" for _ in cols)})',
+                         [row.get(c) for c in cols])
+        counts[t] = len(rows)
+    _finish(conn, _start(conn, 'import', None), 'ok', {'fingerprint': fp, 'counts': counts})
+    return {'imported': counts, 'fingerprint': fp[:12]}
+
+
+def import_registry(conn, data: dict) -> dict:
+    """Replace our video list and channel IDs from the PC's production record. Analytics rows are never touched."""
+    conn.execute('DELETE FROM publication')
+    cols = [r[1] for r in conn.execute('PRAGMA table_info(publication)') if r[1] != 'id']
+    for row in data.get('publication') or []:
+        conn.execute(f'INSERT INTO publication ({",".join(cols)}) VALUES ({",".join("?" for _ in cols)})',
+                     [row.get(c) for c in cols])
+    for ch in data.get('channel') or []:
+        conn.execute('UPDATE channel SET external_id=?, handle=COALESCE(?, handle) WHERE key=?',
+                     (ch.get('external_id'), ch.get('handle'), ch['key']))
+    return {'publications': len(data.get('publication') or []), 'channels': len(data.get('channel') or [])}
 
 
 # ── statistics (Data API, every 6 hours) ────────────────────────────────
@@ -117,8 +203,8 @@ def sync_stats(conn, *, svc_factory=None) -> dict:
     for key, ids in _live_videos(conn).items():
         run = _start(conn, 'stats', key)
         try:
-            svc = Y.service(key, client_factory=svc_factory)
-            Y.assert_channel(conn, svc, key)
+            svc = svc_factory(key) if svc_factory else _analytics_yt(key)
+            _assert_analytics_channel(conn, svc, key)
             try:
                 channel_overview(conn, key, svc)                      # subscribers, uploads (90-day count, 30-day rows)
             except Exception as e:  # noqa: BLE001 - overview is additive; the video statistics still sync
@@ -148,6 +234,20 @@ def sync_stats(conn, *, svc_factory=None) -> dict:
             _finish(conn, run, 'failed', {'error': config.redact(f'{type(e).__name__}: {e}')[:300]})
             results[key] = 'failed'
     return results
+
+
+def _analytics_yt(key: str):
+    from googleapiclient.discovery import build
+    return build('youtube', 'v3', credentials=Y.analytics_credentials(key), cache_discovery=False)
+
+
+def _assert_analytics_channel(conn, svc, key: str) -> str:
+    stored = conn.execute('SELECT external_id FROM channel WHERE key=?', (key,)).fetchone()[0]
+    items = svc.channels().list(part='id', mine=True).execute().get('items', [])
+    actual = items[0]['id'] if items else None
+    if not stored or actual != stored:
+        raise Y.AuthError(f'Cross-channel guard: analytics token for {key} is channel {actual}, expected {stored}.')
+    return actual
 
 
 def _int(v):
@@ -221,7 +321,7 @@ def sync_reports(conn, *, an_factory=None, today=None) -> dict:
                 an = an_factory(key)
             else:
                 from googleapiclient.discovery import build
-                an = build('youtubeAnalytics', 'v2', credentials=Y.credentials(key), cache_discovery=False)
+                an = build('youtubeAnalytics', 'v2', credentials=Y.analytics_credentials(key), cache_discovery=False)
             dates = {v: _publish_date(conn, v) for v in ids}
             known = [d for d in dates.values() if d]
             for vid in ids:

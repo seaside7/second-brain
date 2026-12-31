@@ -1,0 +1,13 @@
+# Authorization re-check (at least every 30 days, YouTube policy III.E.4.b). Refusals purge that channel's API data.
+[Unit]
+Description=Content Studio: YouTube authorization check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/projects/second-brain
+Environment=ANALYTICS_LOCK_FILE=/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/analytics.lock
+ExecStart=/usr/bin/python3 -X utf8 .agent/skills/content-studio/scripts/analytics_vps.py auth-check
+TimeoutStartSec=300

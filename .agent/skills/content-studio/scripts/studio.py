@@ -463,6 +463,7 @@ def cmd_youtube(a) -> int:
 
 
 VPS_HOST = 'ubuntu@43.157.241.209'
+VPS_REPO = '/home/ubuntu/projects/second-brain'
 VPS_DB = '/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/content_studio.db'
 
 
@@ -470,8 +471,22 @@ def cmd_analytics(a) -> int:
     """YouTube analytics, phase F1. stats (every 6 h) | reports (daily 06:00 WIB) | sync-all | prune |
     manual-set (Earn-tab figures typed from YouTube Studio) | purge (one channel's API data) | status. Read-only on YouTube."""
     import analytics as A
+    if a.action in ('stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge'):
+        print('The VPS is the authoritative writer for YouTube analytics and manual YPP entries.\n'
+              'Run it there (the dashboard button or the server timers). This PC only prepares video production.')
+        return 2
     conn = schema.open_db()
-    if a.action == 'stats':
+    if a.action == 'auth':
+        import youtube as Y
+        if not a.channel:
+            print('auth needs --channel yt_en or yt_id')
+            return 2
+        try:
+            res = Y.authorize_analytics(conn, a.channel)
+        except Y.YouTubeError as e:
+            print(f'STOPPED: {e}')
+            return 2
+    elif a.action == 'stats':
         res = A.sync_stats(conn)
     elif a.action == 'reports':
         res = A.sync_reports(conn)
@@ -515,6 +530,9 @@ def cmd_sync_vps(_a) -> int:
     dst = sqlite3.connect(str(tmp))
     src.backup(dst)
     dst.execute("DELETE FROM web_cache")        # not needed for tracking; keeps the snapshot small
+    # YouTube analytics is owned by the VPS (analytics.db). Never push analytics rows from the PC.
+    for t in ('yt_stats', 'yt_report', 'yt_snapshot', 'yt_upload', 'yt_manual', 'yt_sync_run'):
+        dst.execute(f'DELETE FROM {t}')
     dst.commit()
     dst.close()
     remote_tmp = VPS_DB + '.uploading'
@@ -527,6 +545,31 @@ def cmd_sync_vps(_a) -> int:
         print('sync failed (mv):', config.redact(r.stderr)[:300])
         return 1
     print(f'synced snapshot ({tmp.stat().st_size // 1024} KB) to VPS')
+    return push_registry(src)
+
+
+def push_registry(conn) -> int:
+    """Our video list and channel IDs for the VPS analytics job. Only these rows; analytics data is never sent."""
+    import subprocess
+    import tempfile
+    data = {'publication': [dict(r) for r in conn.execute(
+                "SELECT * FROM publication WHERE video_id IS NOT NULL")],
+            'channel': [dict(r) for r in conn.execute('SELECT key, external_id, handle FROM channel')]}
+    tmp = Path(tempfile.gettempdir()) / 'content_studio_registry.json'
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding='utf-8')
+    remote = '/tmp/content_studio_registry.json'
+    r = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', str(tmp), f'{VPS_HOST}:{remote}'], capture_output=True, text=True)
+    tmp.unlink(missing_ok=True)
+    if r.returncode != 0:
+        print('registry push failed (scp):', config.redact(r.stderr)[:200])
+        return 1
+    r = subprocess.run(['ssh', '-o', 'BatchMode=yes', VPS_HOST,
+                        f'cd {VPS_REPO} && python3 .agent/skills/content-studio/scripts/analytics_vps.py import-registry {remote} '
+                        f'&& rm -f {remote}'], capture_output=True, text=True)
+    if r.returncode != 0:
+        print('registry import failed on VPS:', config.redact(r.stderr or r.stdout)[:200])
+        return 1
+    print('registry sent to VPS (video list and channel IDs only)')
     return 0
 
 
@@ -541,7 +584,7 @@ def main(argv=None) -> int:
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
     an = sub.add_parser('analytics')
-    an.add_argument('action', choices=['stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge', 'status'])
+    an.add_argument('action', choices=['auth', 'stats', 'reports', 'sync-all', 'prune', 'manual-set', 'purge', 'status'])
     an.add_argument('--channel', choices=['yt_en', 'yt_id'])
     an.add_argument('--metric', choices=['qualified_views', 'watch_hours_12m', 'subscribers', 'shorts_qualified_views_90d', 'ypp_status'])
     an.add_argument('--value', type=float)

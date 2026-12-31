@@ -78,6 +78,13 @@ window.Tabs.content = (() => {
   .ct-tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:var(--bg-card-hover,#f2f4f7);margin-left:6px;white-space:nowrap}
   .ct-tag.est{background:#fff4e5;color:#8a4b00}
   .ct-tag.off{background:#e8f5ec;color:#185a2c}
+  .ct-btn{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--border,#d0d5dd);background:var(--bg-card);color:inherit;cursor:pointer}
+  .ct-btn:focus-visible{outline:2px solid var(--accent,#3b82f6)}
+  .ct-btn[disabled]{opacity:.55;cursor:default}
+  .ct-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;padding:12px;border-radius:10px;background:var(--bg-card-hover,#f9fafb)}
+  .ct-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-muted,#667085)}
+  .ct-form input,.ct-form select{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--border,#d0d5dd);background:var(--bg-card);color:inherit}
+  .ct-msg{font-size:12.5px}
   @media (max-width:600px){.ct-filters select{min-width:0;width:100%}.ct-kpi .v{font-size:16px}.ct-req{grid-template-columns:1fr}}`;
 
   function barClass(p) { return p >= 100 ? 'crit' : p >= 80 ? 'warn' : ''; }
@@ -357,6 +364,44 @@ window.Tabs.content = (() => {
     return `<div><h4>Publishing vs strategy</h4>${row('shorts', 'Shorts')}${row('long_form', 'Long-form')}
       <div class="ct-note">${esc(st.note)}${st.unclassified ? ' Unclassified uploads: ' + num(st.unclassified) + '.' : ''}</div></div>`;
   }
+  const YPP_CODES = [['', 'Not changed'], ['0', 'Not applied'], ['1', 'Applied'], ['2', 'Approved'], ['3', 'Monetized (confirmed in Studio)'], ['4', 'Rejected']];
+  async function postJSON(url, body) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}), signal: AbortSignal.timeout(30000) });
+    let parsed = null;
+    try { parsed = await r.json(); } catch (err) { /* non-JSON */ }
+    if (!r.ok) return { error: (parsed && parsed.error) || ('HTTP ' + r.status) };
+    return parsed || {};
+  }
+  function historyList(rows) {
+    if (!rows || !rows.length) return '<div class="ct-note">No manual entries yet.</div>';
+    return `<div class="ct-tbl" style="grid-column:auto"><table><thead><tr><th>Entered</th><th>Metric</th><th>Value</th><th>As of</th><th>Note</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${esc(String(r.entered_at || '').slice(0, 16).replace('T', ' '))}</td><td>${esc(r.metric)}</td>
+        <td>${num(r.value)}</td><td>${esc(r.as_of)}</td><td>${esc(r.note || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  function ypForm(c) {
+    const open = !!(state.ypOpen && state.ypOpen[c.key]);
+    const today = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+    return `<div class="ct-mon"><div class="ct-note">Official figures from YouTube Studio > Earn. Leave a field blank to keep it unchanged. Every save is kept in the history below.</div>
+      <div><button type="button" class="ct-btn" data-ypp-toggle="${esc(c.key)}" aria-expanded="${open}">${open ? 'Hide YPP form' : 'Update YPP progress'}</button></div>
+      ${open ? `<form class="ct-form" data-ypp-form="${esc(c.key)}">
+        <label>Qualified Shorts views, 90 days<input name="shorts_qualified_views_90d" type="number" min="0" step="1"></label>
+        <label>Qualified public watch hours, 12 months<input name="watch_hours_12m" type="number" min="0" step="1"></label>
+        <label>Subscribers (Studio, if needed)<input name="subscribers" type="number" min="0" step="1"></label>
+        <label>YPP application status<select name="ypp_status">${YPP_CODES.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></label>
+        <label>Reporting date (as shown in Studio)<input name="as_of" type="date" required value="${today}"></label>
+        <label>Note (optional)<input name="note" type="text" maxlength="300"></label>
+        <div><button type="submit" class="ct-btn">Save official figures</button> <span class="ct-msg" data-ypp-msg="${esc(c.key)}"></span></div>
+      </form>` : ''}
+      <div class="ct-src" style="margin-top:8px">Manual history (newest first)</div>${historyList(c.manual_history)}</div>`;
+  }
+  function statusBlock(c) {
+    const auth = c.last_authorization_check ? String(c.last_authorization_check).slice(0, 16).replace('T', ' ') + ' UTC' : 'not checked yet';
+    const fails = (c.recent_failures || []).map(f => `${esc(f.kind)} ${esc(f.status)} ${esc(String(f.finished_at || '').slice(0, 16).replace('T', ' '))}`).join(' · ');
+    return `<div class="ct-src">Authorization last verified: <strong>${esc(auth)}</strong> (re-checked at least every 30 days).
+      ${fails ? `Recent problems: ${fails}.` : 'No recent sync problems.'}</div>`;
+  }
+
   function monChannel(c) {
     const yp = c.programs.ypp_entry, sh = c.programs.shorts_revenue_monthly, early = c.programs.early_monetization;
     const st = c.ypp_status;
@@ -368,6 +413,9 @@ window.Tabs.content = (() => {
       <div class="ct-mon">${programBlock('YPP entry (ad revenue)', 'Subscribers AND (Shorts views in 90 days OR long-form watch hours in 365 days). Estimates until YouTube Studio > Earn shows the official values.', yp)}</div>
       <div class="ct-mon">${programBlock('Monthly Shorts revenue (from 1 February 2027)', 'Separate from YPP entry. Owner-provided requirement, not confirmed on an official page.', sh)}</div>
       <div class="ct-mon">${programBlock('Early monetization (fan funding and Shopping, not ad revenue)', 'Subscribers, 3 uploads in 90 days, and Shorts views or long-form watch hours.', early)}</div>
+      <div class="ct-mon">${c.earn_url ? `<a class="ct-link" href="${esc(c.earn_url)}" target="_blank" rel="noopener">Open YouTube Studio Earn for ${esc(c.name)}</a>${c.earn_url_verified ? '' : ' <span class="ct-tag est">link to confirm</span>'}` : '<span class="ct-note">Earn link unavailable (channel ID missing).</span>'}</div>
+      ${statusBlock(c)}
+      ${ypForm(c)}
       <div class="ct-mon">${strategyBlock(c.strategy)}</div>
     </div>`;
   }
@@ -376,6 +424,8 @@ window.Tabs.content = (() => {
     const m = state.mon;
     if (!m) return '<div class="ct-empty">Loading monetization progress…</div>';
     return `<div class="ct-card"><h3>Monetization progress</h3>
+      <div class="ct-mon"><div><button type="button" class="ct-btn" data-refresh>Refresh analytics now</button> <span class="ct-msg" data-refresh-msg></span></div>
+        <div class="ct-src">Analytics sync runs on the server every day at 06:00 WIB (and statistics every 6 hours), even when this PC is off.</div></div>
       <div class="ct-src">Thresholds checked ${esc(m.config.last_checked || '-')}. ${esc(m.config.note || '')}
         Official values come only from YouTube Studio entered by the owner. API values are estimates: YouTube does not expose qualified views or qualified watch hours through the API. Nothing here says a channel is eligible or monetized; those are statuses the owner confirms in YouTube Studio.</div>
     </div>${(m.channels || []).map(monChannel).join('')}`;
@@ -392,6 +442,39 @@ window.Tabs.content = (() => {
     root.innerHTML = `<style>${CSS}</style><div class="ct-wrap">${seg()}${body}</div>`;
     root.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => switchView(root, b.dataset.view)));
     root.querySelectorAll('.ct-ep>button').forEach(b => b.addEventListener('click', () => toggle(root, b.dataset.ep)));
+    root.querySelectorAll('[data-ypp-toggle]').forEach(b => b.addEventListener('click', () => {
+      state.ypOpen = state.ypOpen || {};
+      state.ypOpen[b.dataset.yppToggle] = !state.ypOpen[b.dataset.yppToggle];
+      render(root);
+    }));
+    root.querySelectorAll('form[data-ypp-form]').forEach(f => f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const key = f.dataset.yppForm, msg = root.querySelector(`[data-ypp-msg="${key}"]`);
+      const fd = new FormData(f), base = { channel: key, as_of: String(fd.get('as_of') || ''), note: String(fd.get('note') || '') };
+      const items = [];
+      for (const metric of ['shorts_qualified_views_90d', 'watch_hours_12m', 'subscribers']) {
+        const v = String(fd.get(metric) || '').trim();
+        if (v !== '') items.push({ ...base, metric, value: Number(v) });
+      }
+      const st = String(fd.get('ypp_status') || '');
+      if (st !== '') items.push({ ...base, metric: 'ypp_status', value: Number(st) });
+      if (!items.length) { if (msg) msg.textContent = 'Nothing to save.'; return; }
+      if (msg) msg.textContent = 'Saving…';
+      for (const it of items) {
+        const res = await postJSON('/api/content-tracker/manual', it);
+        if (res.error) { if (msg) msg.textContent = 'Not saved: ' + res.error; return; }
+      }
+      state.mon = null; state.ypOpen = {};
+      await loadAnalytics(root);
+    }));
+    const refreshBtn = root.querySelector('[data-refresh]');
+    if (refreshBtn) refreshBtn.addEventListener('click', async () => {
+      const m = root.querySelector('[data-refresh-msg]');
+      refreshBtn.disabled = true;
+      const res = await postJSON('/api/content-tracker/refresh', {});
+      refreshBtn.disabled = false;
+      if (m) m.textContent = res.error ? ('Not started: ' + res.error) : 'Refresh started. It takes a few minutes; reload this view then.';
+    });
     const ch = root.querySelector('#ct-f-channel'), ep = root.querySelector('#ct-f-episode');
     if (ch) ch.addEventListener('change', () => { state.anFilter.channel = ch.value; loadAnalytics(root); });
     if (ep) ep.addEventListener('change', () => { state.anFilter.episode = ep.value; loadAnalytics(root); });

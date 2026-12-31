@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly YouTube authorization check (well inside the 30-day rule)
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+Unit=second-brain-analytics-auth.service
+
+[Install]
+WantedBy=timers.target

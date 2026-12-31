@@ -1,0 +1,10 @@
+[Unit]
+Description=YouTube statistics every six hours (Jakarta time)
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:30:00 Asia/Jakarta
+Persistent=true
+Unit=second-brain-analytics-stats.service
+
+[Install]
+WantedBy=timers.target

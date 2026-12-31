@@ -1,0 +1,13 @@
+# YouTube statistics every six hours (Data API, read-only).
+[Unit]
+Description=Content Studio: YouTube statistics sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/projects/second-brain
+Environment=ANALYTICS_LOCK_FILE=/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/analytics.lock
+ExecStart=/usr/bin/python3 -X utf8 .agent/skills/content-studio/scripts/analytics_vps.py stats
+TimeoutStartSec=600

@@ -1,0 +1,14 @@
+# Daily YouTube analytics sync on the VPS (statistics, reports, authorization check, retention).
+# Read-only on YouTube. Uses encrypted analytics tokens only; publishing tokens never reach this server.
+[Unit]
+Description=Content Studio: YouTube analytics daily sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/projects/second-brain
+Environment=ANALYTICS_LOCK_FILE=/home/ubuntu/projects/second-brain/.agent/workspaces/personal/state/analytics.lock
+ExecStart=/usr/bin/python3 -X utf8 .agent/skills/content-studio/scripts/analytics_vps.py sync-all
+TimeoutStartSec=900

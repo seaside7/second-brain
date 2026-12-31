@@ -64,7 +64,10 @@ DEFAULTS = {
     'YPP_WATCH_WINDOW_DAYS': '365',
     'YPP_POLICY_LABEL': 'Current published thresholds (to confirm for Feb 2027 policy)',
     # --- YouTube API retention (Phase F1): API-derived statistics and reports are purged after this many days
-    'YT_API_RETENTION_DAYS': '30',
+    'YT_API_RETENTION_DAYS': '400',     # daily Analytics aggregates (YouTube API policy III.E.4.b.i: longer than 30 days allowed; re-verify authorization every 30 days)
+    'YT_STATS_RAW_DAYS': '30',          # raw six-hourly statistics snapshots (policy III.E.4.b: keep only as long as necessary)
+    'YT_AUTH_RECHECK_DAYS': '30',       # re-verify each channel's authorization at least this often (policy III.E.4.b)
+    'YT_REVOKE_PURGE_DAYS': '7',        # delete a revoked user's data within 7 calendar days (policy III.D.2.c, III.E.4.g)
     # --- Production (plan v2) ---
     'APPROVED_STATUS': 'READY FOR PRODUCTION',
     'STUDIO_STORAGE_DIR': 'D:/ContentStudio',       # all media stays on the Windows PC
@@ -117,7 +120,7 @@ def _parse_env(path: Path) -> dict:
     return out
 
 
-PATH_KEYS = ('GOOGLE_APPLICATION_CREDENTIALS', 'FFMPEG_PATH', 'YOUTUBE_CLIENT_SECRET_FILE')
+PATH_KEYS = ('GOOGLE_APPLICATION_CREDENTIALS', 'FFMPEG_PATH', 'YOUTUBE_CLIENT_SECRET_FILE', 'ANALYTICS_CLIENT_SECRET_FILE', 'ANALYTICS_KEY_FILE', 'ANALYTICS_DB_PATH')
 
 
 def load_env() -> None:
