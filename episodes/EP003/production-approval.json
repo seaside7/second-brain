@@ -1,0 +1,39 @@
+{
+  "approved_by": "owner (chat, 2027-01-01)",
+  "scope": "Option B, budget cap Rp80,000, Google Chirp 3 HD (EN Orus, ID Charon)",
+  "status_in_doc": "READY FOR PRODUCTION (verified 2027-01-01 02:48 UTC; narration unchanged)",
+  "docs": {
+    "EP003-LF": {
+      "doc_id": "1jGX2L21E01hFXniNk1gNcswZnO7aLYHsHJbM2ywInpY",
+      "name": "EP003-LF — A 2,000-Year-Old Computer That Shouldn't Exist?",
+      "modified": "2027-01-01T02:47:53.703Z",
+      "revision": null,
+      "status": "READY FOR PRODUCTION",
+      "narration_sha256": "1d8f985a77dccb691d92c49ca8857a9c6ab4866c10347cff1fcb33365b11af64"
+    },
+    "EP003-S01": {
+      "doc_id": "1dtQ2-KURaqtCPPrkG59PuV2uE8E00RVp-D6Du1dr-0g",
+      "name": "EP003-S01 — The 2,000-Year-Old Computer",
+      "modified": "2027-01-01T02:48:02.712Z",
+      "revision": null,
+      "status": "READY FOR PRODUCTION",
+      "narration_sha256": "52553881f7f9b941ffc1b3de7885f77e919226211cb4c24930357a47f71de8f2"
+    },
+    "EP003-S02": {
+      "doc_id": "1OyOzYhZl6Wx2_JygfEZbDN5N12l6NYF0q5APbw3BT9Q",
+      "name": "EP003-S02 — How Did Ancient Greeks Predict Eclipses?",
+      "modified": "2027-01-01T02:48:07.267Z",
+      "revision": null,
+      "status": "READY FOR PRODUCTION",
+      "narration_sha256": "a5dd7be4ede0be1ba1092f9da3781e82736731c09e13db71b5b3bf0e89f1c352"
+    },
+    "EP003-S03": {
+      "doc_id": "1idyXxw8uSQbC4VUtsRHV-Kmbrov3_cp5WCbpnCfMfy8",
+      "name": "EP003-S03 — Did Humanity Lose Ancient Technology?",
+      "modified": "2027-01-01T02:47:58.088Z",
+      "revision": null,
+      "status": "READY FOR PRODUCTION",
+      "narration_sha256": "c483086b64a8c8681ee66f974233fd632f4e71ae81167a5f798f418546a055ba"
+    }
+  }
+}

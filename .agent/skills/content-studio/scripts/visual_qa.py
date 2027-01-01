@@ -109,13 +109,13 @@ def check_subtitles(events: list[tuple[float, float, list[str]]]) -> dict:
     return {'passed': not problems, 'events': len(events), 'problems': problems[:20]}
 
 
-def check_layout(overlays: list[dict]) -> dict:
+def check_layout(overlays: list[dict], *, vertical: bool = True) -> dict:
     """overlays: {name, t0, t1, x0, y0, x1, y1}. One text element at a time, nothing in the YouTube UI zones."""
     problems = []
     for o in overlays:
-        if o['y1'] > SHORTS_BOTTOM_UI and o['name'] != 'cta':
+        if vertical and o['y1'] > SHORTS_BOTTOM_UI and o['name'] != 'cta':
             problems.append({'element': o['name'], 'issue': 'inside bottom YouTube UI zone'})
-        if o['x1'] > SHORTS_RIGHT_UI and o['y1'] > SHORTS_ACTIONS_TOP:
+        if vertical and o['x1'] > SHORTS_RIGHT_UI and o['y1'] > SHORTS_ACTIONS_TOP:
             problems.append({'element': o['name'], 'issue': 'inside right action column'})
         if o['x0'] < 0 or o['x1'] > 1080:
             problems.append({'element': o['name'], 'issue': 'text runs off the frame'})
@@ -151,7 +151,8 @@ def contact_sheet(path: Path, out: Path, *, every: float = 2.0, cols: int = 8, r
 
 
 def visual_report(path: Path, *, events: list[tuple[float, float, list[str]]], overlays: list[dict],
-                  timeline: dict, spans: list[tuple[float, float]], out_dir: Path, stem: str) -> dict:
+                  timeline: dict, spans: list[tuple[float, float]], out_dir: Path, stem: str,
+                  vertical: bool = True) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     total = R.duration(path)
     luma = luma_series(path)
@@ -159,7 +160,7 @@ def visual_report(path: Path, *, events: list[tuple[float, float, list[str]]], o
     trans = check_transitions(luma)
     bright = check_brightness(luma)
     subs = check_subtitles(events)
-    layout = check_layout(overlays)
+    layout = check_layout(overlays, vertical=vertical)
     sync = check_sync(timeline, spans)
     every = max(0.5, total / 32)                   # 8 x 4 grid across the whole episode
     sheet = contact_sheet(path, out_dir / f'{stem}_contact.png', every=every)

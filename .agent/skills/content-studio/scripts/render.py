@@ -22,6 +22,42 @@ import config
 
 W, H, FPS = 1080, 1920, 30
 SW, SH = 1350, 2400                 # 1.25x headroom for Ken Burns moves (even sizes for yuv420p)
+
+# Supported frames. 9:16 is the Shorts frame; 16:9 is the long-form frame. Sizes for text scale with the frame.
+FORMATS = {
+    '9:16': {'w': 1080, 'h': 1920, 'vertical': True, 'sub_font': 60, 'line_chars': 24, 'sub_margin_v': 520,
+             'overlay_y': 200, 'thumb': (1080, 1920)},
+    '16:9': {'w': 1920, 'h': 1080, 'vertical': False, 'sub_font': 42, 'line_chars': 44, 'sub_margin_v': 90,
+             'overlay_y': 90, 'thumb': (1280, 720)},
+}
+
+
+def _apply(fmt: dict) -> None:
+    global W, H, SW, SH, SUB_FONT, LINE_CHARS, SUB_MARGIN_V, OVERLAY_Y, ACTIVE
+    W, H = fmt['w'], fmt['h']
+    SW, SH = int(W * 1.25) // 2 * 2, int(H * 1.25) // 2 * 2
+    SUB_FONT, LINE_CHARS, SUB_MARGIN_V = fmt['sub_font'], fmt['line_chars'], fmt['sub_margin_v']
+    OVERLAY_Y = fmt['overlay_y']
+    ACTIVE = fmt
+
+
+from contextlib import contextmanager  # noqa: E402
+
+
+@contextmanager
+def frame(aspect: str):
+    """Render inside one frame format, then restore the previous one (no leakage between long-form and Shorts)."""
+    if aspect not in FORMATS:
+        raise RenderError(f'unknown aspect {aspect}; supported: {", ".join(FORMATS)}')
+    prev = dict(ACTIVE)
+    _apply(FORMATS[aspect])
+    try:
+        yield FORMATS[aspect]
+    finally:
+        _apply(prev)
+
+
+ACTIVE = dict(FORMATS['9:16'])
 ZOOM_MAX = 1.10                     # maximum push/pull, kept subtle
 ANIM_MAX_SLOWDOWN = 1.25            # an animation may be slowed by at most 25% to fill its beat
 XFADE = 0.40                        # crossfade between beats (seconds)
@@ -162,7 +198,7 @@ def video_clip(src: Path, seconds: float, out: Path, *, style: str = 'push', lab
     tail = seconds - anim
     ov = overlay_filters(out.parent, out.stem, label=label, card=card)
     src_arg = src.name if src.parent == out.parent else str(src)
-    anim_chain = (f'setpts={k:.4f}*PTS,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},'
+    anim_chain = (f'setpts={k:.4f}*PTS,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS},'
                   f'trim=duration={anim:.3f},setpts=PTS-STARTPTS')
     if tail < 0.05:
         run(['-i', src_arg, '-vf', f'{anim_chain}{ov},setsar=1,format=yuv420p', '-t', f'{seconds:.3f}', *_CODEC, out.name],
@@ -293,12 +329,13 @@ def review_copy(src: Path, out: Path, *, max_mb: float = 48.0) -> Path:
 
 
 # ── subtitles (one burned-in layer, max two lines) ───────────────────────
-def subtitle_lines(text: str, *, line_chars: int = LINE_CHARS) -> list[str]:
+def subtitle_lines(text: str, *, line_chars: int | None = None) -> list[str]:
     """Greedy line breaks at word boundaries, at most line_chars per line (a longer single word stays whole)."""
+    limit = line_chars or LINE_CHARS          # follows the active frame
     lines, cur = [], ''
     for w in text.split():
         cand = f'{cur} {w}'.strip()
-        if len(cand) <= line_chars or not cur:
+        if len(cand) <= limit or not cur:
             cur = cand
         else:
             lines.append(cur)
@@ -380,11 +417,11 @@ def chunks(text: str, max_words=6) -> list[str]:
 
 def write_ass(paragraphs: list[str], spans: list[tuple[float, float]], out: Path) -> list[tuple[float, float, list[str]]]:
     """Captions follow each paragraph's real audio span. Returns the events written (for layout QA)."""
-    head = ('[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\n\n'
+    head = (f'[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\nWrapStyle: 2\n\n'
             '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, '
             'Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, '
             'Alignment, MarginL, MarginR, MarginV, Encoding\n'
-            f'Style: Cap,Arial,{SUB_FONT},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,90,90,{SUB_MARGIN_V},1\n\n'
+            f'Style: Cap,Arial,{SUB_FONT},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,{90 if ACTIVE["vertical"] else 60},{90 if ACTIVE["vertical"] else 60},{SUB_MARGIN_V},1\n\n'
             '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n')
     events = _event_spans(paragraphs, spans)
     lines = []
@@ -512,9 +549,11 @@ def assemble(clips: list[Path], beat_durs: list[float], narration: Path, music: 
     total = duration(voice)
     n = len(clips)
     lens, offsets = xfade_plan(beat_durs)
-    parts = [f'[0:v]fade=t=in:d={FADE_IN}[x0]' if n == 1 else f'[0:v]fade=t=in:d={FADE_IN}[x0]']
+    # every clip is normalised to square pixels first: xfade rejects inputs whose sample aspect ratio differs
+    parts = [f'[0:v]setsar=1,fade=t=in:d={FADE_IN}[x0]']
     for k in range(n - 1):
-        parts.append(f'[x{k}][{k + 1}:v]xfade=transition=fade:duration={XFADE}:offset={offsets[k]:.3f}[x{k + 1}]')
+        parts.append(f'[{k + 1}:v]setsar=1[s{k + 1}]')
+        parts.append(f'[x{k}][s{k + 1}]xfade=transition=fade:duration={XFADE}:offset={offsets[k]:.3f}[x{k + 1}]')
     tag = (f"drawtext=fontfile='{_font()}':text='{label}':fontcolor=white@0.70:fontsize=30:x=40:y=60:"
            f"box=1:boxcolor=black@0.35:boxborderw=10," if label else '')
     cta_f = ''

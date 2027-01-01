@@ -1,0 +1,745 @@
+{
+  "episode": "EP003-LF",
+  "series": "EP003",
+  "title": {
+    "id": "Komputer Berusia 2.000 Tahun yang Mengubah Sejarah",
+    "en": "A 2,000-Year-Old Computer That Shouldn't Exist?"
+  },
+  "pillar": "Ancient history",
+  "voices": {
+    "en": "en_google",
+    "id": "id_google"
+  },
+  "tts": {
+    "provider": "google",
+    "voice_keys": {
+      "en": "en_google",
+      "id": "id_google"
+    },
+    "elevenlabs_enabled": false,
+    "voice_names": {
+      "en": "Orus",
+      "id": "Charon"
+    }
+  },
+  "budget": {
+    "job_cap_idr": 24830,
+    "series_cap_idr": 80000,
+    "retake_reserve_idr": 3630,
+    "include_thumbnails": true,
+    "retake_reserve": false
+  },
+  "library_reuse": false,
+  "format": {
+    "aspect": "16:9",
+    "target_seconds": [
+      540,
+      600
+    ],
+    "max_seconds": 720
+  },
+  "cta": {
+    "text": {
+      "en": "Share your opinion in the comments!",
+      "id": "Tulis pendapat Anda di kolom komentar!"
+    },
+    "seconds": 3.0
+  },
+  "shots": [
+    {
+      "id": "lf01",
+      "key": "lf01",
+      "paras": [
+        0,
+        1,
+        2
+      ],
+      "type": "animation",
+      "subject": "bronze gears of an ancient machine",
+      "action": "gears calculating the movements of the Sun and Moon",
+      "prompt": "Close macro of corroded bronze gears turning slowly in warm light, no people, no modern computer.",
+      "motion": "slow push-in",
+      "label": null,
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.25,
+        0.7,
+        0.75
+      ],
+      "motion_reason": "hook: turning gears are the clearest moving image of the machine"
+    },
+    {
+      "id": "lf02",
+      "key": "lf02",
+      "paras": [
+        3,
+        4
+      ],
+      "type": "image",
+      "subject": "candlelit bronze gears with no screens",
+      "action": "gears resting in darkness without electricity",
+      "prompt": "Bronze gears on dark stone in candlelight, no screens, no electronics, no people.",
+      "motion": "slow push-in",
+      "label": null,
+      "card": null,
+      "subject_box": [
+        0.35,
+        0.3,
+        0.65,
+        0.7
+      ]
+    },
+    {
+      "id": "lf03",
+      "key": "lf03",
+      "paras": [
+        5,
+        6
+      ],
+      "type": "image",
+      "subject": "sponge divers on the seabed",
+      "action": "divers discovering a shipwreck in the Mediterranean",
+      "prompt": "Sponge divers on a Mediterranean seabed beside ancient amphorae, 1900 style, no modern diving gear, no faces, illustration.",
+      "motion": "slow pan right",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.35,
+        0.3,
+        0.65,
+        0.8
+      ]
+    },
+    {
+      "id": "lf04",
+      "key": "lf04",
+      "paras": [
+        7,
+        8
+      ],
+      "type": "image",
+      "subject": "divers recovering bronze sculptures and marble artifacts",
+      "action": "artifacts lifted from the seabed near Antikythera",
+      "prompt": "Divers lifting bronze sculptures and marble artifacts from a seabed, illustration, no faces.",
+      "motion": "push-in",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.25,
+        0.3,
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "id": "lf05",
+      "key": "lf05",
+      "paras": [
+        9,
+        10,
+        11
+      ],
+      "type": "image",
+      "subject": "corroded lump of metal",
+      "action": "taken to a museum display in Athens",
+      "prompt": "Corroded metal lump on a museum table in a neutral gallery, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Museum object (illustration)",
+        "id": "Objek museum (ilustrasi)"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.35,
+        0.35,
+        0.65,
+        0.7
+      ]
+    },
+    {
+      "id": "lf06",
+      "key": "lf06",
+      "paras": [
+        12,
+        13,
+        14
+      ],
+      "type": "image",
+      "subject": "toothed bronze gears inside a fragment",
+      "action": "gears resembling a mechanical clock",
+      "prompt": "Cross-section of a corroded fragment revealing toothed bronze gears like a clock movement, illustration.",
+      "motion": "drift",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "lf07",
+      "key": "lf07",
+      "paras": [
+        15,
+        16,
+        17
+      ],
+      "type": "image",
+      "subject": "ancient ship carrying a machine",
+      "action": "a ship at sea with an unknown machine in its cargo",
+      "prompt": "Ancient Greek wooden ship on calm sea at dusk, cargo hold, illustration, no people.",
+      "motion": "pan",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.35,
+        0.7,
+        0.75
+      ]
+    },
+    {
+      "id": "lf08",
+      "key": "lf08",
+      "paras": [
+        18,
+        19,
+        20
+      ],
+      "type": "image",
+      "subject": "82 fragments and 30 surviving gears",
+      "action": "fragments laid out on a museum table",
+      "prompt": "82 corroded bronze fragments and gears laid out on a museum table, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Museum object (illustration)",
+        "id": "Objek museum (ilustrasi)"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.2,
+        0.3,
+        0.8,
+        0.75
+      ]
+    },
+    {
+      "id": "lf09",
+      "key": "lf09",
+      "paras": [
+        21,
+        22,
+        23,
+        24,
+        25
+      ],
+      "type": "image",
+      "subject": "craftsmen cutting gear teeth by hand",
+      "action": "bronze workshop gearing without CNC machines",
+      "prompt": "Ancient Greek bronze workshop, craftsmen cutting gear teeth by hand, no CNC machines, illustration, no faces.",
+      "motion": "pan",
+      "label": {
+        "en": "Labelled reconstruction",
+        "id": "Rekonstruksi berlabel"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.25,
+        0.25,
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "id": "lf10",
+      "key": "lf10",
+      "paras": [
+        26,
+        27,
+        28,
+        29
+      ],
+      "type": "animation",
+      "subject": "hand turning the crank of a bronze mechanism",
+      "action": "dials showing the Sun and Moon positions for a date",
+      "prompt": "Hand turning a crank on a bronze astronomical mechanism, dials moving, labelled reconstruction, no faces, warm light.",
+      "motion": "slow push-in",
+      "label": {
+        "en": "Labelled reconstruction",
+        "id": "Rekonstruksi berlabel"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ],
+      "motion_reason": "storytelling-critical: the turning action shows how the device was used"
+    },
+    {
+      "id": "lf11",
+      "key": "lf11",
+      "paras": [
+        30,
+        31,
+        32
+      ],
+      "type": "image",
+      "subject": "Moon phases on a bronze dial",
+      "action": "Sun and Moon positions and Moon phases shown",
+      "prompt": "Bronze dial showing Moon phases from new Moon to full Moon, labelled reconstruction, no people.",
+      "motion": "pan",
+      "label": {
+        "en": "Labelled reconstruction",
+        "id": "Rekonstruksi berlabel"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.3,
+        0.64,
+        0.7
+      ]
+    },
+    {
+      "id": "lf12",
+      "key": "lf12",
+      "paras": [
+        33,
+        34,
+        35
+      ],
+      "type": "image",
+      "subject": "spiral scale on the back of the mechanism",
+      "action": "Saros cycle pointer across 223 lunar months",
+      "prompt": "Back of a bronze mechanism with a spiral scale, Saros cycle diagram, labelled, no people.",
+      "motion": "slow pull-out",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.25,
+        0.64,
+        0.75
+      ]
+    },
+    {
+      "id": "lf13",
+      "key": "lf13",
+      "paras": [
+        36,
+        37
+      ],
+      "type": "image",
+      "subject": "ancient Greek calendar dial for athletic festivals",
+      "action": "a dial showing calendars and events",
+      "prompt": "Dial diagram for an ancient Greek athletic festival calendar, labelled, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "lf14",
+      "key": "lf14",
+      "paras": [
+        38,
+        39
+      ],
+      "type": "image",
+      "subject": "researcher studying a corroded fragment of the machine",
+      "action": "scientists trying to understand how the machine worked",
+      "prompt": "Silhouette of a researcher studying a corroded bronze fragment under a desk lamp, no face visible.",
+      "motion": "drift",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "lf15",
+      "key": "lf15",
+      "paras": [
+        40,
+        41,
+        42
+      ],
+      "type": "image",
+      "subject": "three-dimensional X-ray imaging of bronze fragments",
+      "action": "imaging reveals gear arrangements and inscriptions",
+      "prompt": "Schematic three-dimensional X-ray style view of corroded fragments showing gear arrangements and inscriptions, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.3,
+        0.64,
+        0.7
+      ]
+    },
+    {
+      "id": "lf16",
+      "key": "lf16",
+      "paras": [
+        43,
+        44,
+        45
+      ],
+      "type": "image",
+      "subject": "2021 reconstruction model of the five planets",
+      "action": "a small mechanical box showing the cosmos as understood then",
+      "prompt": "Proposed mechanical reconstruction of five planets in a small bronze box, no people.",
+      "motion": "pull-out",
+      "label": {
+        "en": "Reconstruction, 2021 proposal",
+        "id": "Rekonstruksi, usulan 2021"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.25,
+        0.7,
+        0.75
+      ]
+    },
+    {
+      "id": "lf17",
+      "key": "lf17",
+      "paras": [
+        46,
+        47,
+        48
+      ],
+      "type": "image",
+      "subject": "gears representing the Moon changing speed",
+      "action": "gearing that varies the Moon motion",
+      "prompt": "Gear train showing variable Moon speed, illustration, no people.",
+      "motion": "drift",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "lf18",
+      "key": "lf18",
+      "paras": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56
+      ],
+      "type": "image",
+      "subject": "scroll and astronomical instrument linked to Archimedes and Hipparchus (no portrait)",
+      "action": "ancient mechanical knowledge, no confirmed maker",
+      "prompt": "Ancient Greek scroll beside an astronomical armillary sphere on a desk, no portrait, context image.",
+      "motion": "pan",
+      "label": {
+        "en": "Context, not evidence of authorship",
+        "id": "Konteks, bukan bukti pembuat"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.25,
+        0.3,
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "id": "lf19",
+      "key": "lf19",
+      "paras": [
+        57,
+        58
+      ],
+      "type": "image",
+      "subject": "ancient workshop tools and a star chart",
+      "action": "people who understood mathematics and astronomy",
+      "prompt": "Ancient Greek workshop with bronze tools and a star chart, no people, illustration.",
+      "motion": "push-in",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "lf20",
+      "key": "lf20",
+      "paras": [
+        59,
+        60,
+        61,
+        62,
+        63
+      ],
+      "type": "image",
+      "subject": "technological progress as a straight line",
+      "action": "timeline from simple tools to modern computers over ancient ruins",
+      "prompt": "Abstract timeline of technology drawn over ancient ruins, editorial illustration, no people.",
+      "motion": "drift",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.2,
+        0.3,
+        0.8,
+        0.7
+      ]
+    },
+    {
+      "id": "lf21",
+      "key": "lf21",
+      "paras": [
+        64,
+        65,
+        66
+      ],
+      "type": "image",
+      "subject": "ruined library with scattered scrolls",
+      "action": "knowledge lost as libraries and records disappear",
+      "prompt": "Ruined ancient library with scattered scrolls and collapsed shelves, illustration, no people.",
+      "motion": "pull-out",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.25,
+        0.3,
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "id": "lf22",
+      "key": "lf22",
+      "paras": [
+        67
+      ],
+      "type": "animation",
+      "subject": "bronze tools melted in a crucible",
+      "action": "crucible pouring molten bronze",
+      "prompt": "Crucible pouring molten bronze in a dark ancient workshop, ember light, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.75
+      ],
+      "motion_reason": "storytelling-critical: melting shows how evidence was lost"
+    },
+    {
+      "id": "lf23",
+      "key": "lf23",
+      "paras": [
+        68,
+        69,
+        70
+      ],
+      "type": "image",
+      "subject": "empty seabed with a long shadow",
+      "action": "the divers never found the shipwreck",
+      "prompt": "Empty Mediterranean seabed in soft light with a long shadow, no people, hypothetical scene.",
+      "motion": "drift",
+      "label": {
+        "en": "Hypothetical",
+        "id": "Hipotetis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.3,
+        0.64,
+        0.7
+      ]
+    },
+    {
+      "id": "lf24",
+      "key": "lf24",
+      "paras": [
+        71,
+        72,
+        73
+      ],
+      "type": "image",
+      "subject": "ancient ships and buried cities on the seabed",
+      "action": "undiscovered artifacts still waiting",
+      "prompt": "Underwater ancient shipwrecks and buried ruins, illustration, no people.",
+      "motion": "pan",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.2,
+        0.3,
+        0.8,
+        0.75
+      ]
+    },
+    {
+      "id": "lf25",
+      "key": "lf25",
+      "paras": [
+        74,
+        75,
+        76,
+        77,
+        78
+      ],
+      "type": "image",
+      "subject": "gears turning in a dark workshop without electricity",
+      "action": "mechanical calculation with no computers or factories",
+      "prompt": "Bronze gears turning in a dark workshop by candlelight, no electricity, no screens, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "lf26",
+      "key": "lf26",
+      "paras": [
+        79,
+        80,
+        81
+      ],
+      "type": "animation",
+      "subject": "gears of the Antikythera Mechanism turning in dark light",
+      "action": "the reconstructed mechanism holds during the final question",
+      "prompt": "Bronze gears of the Antikythera Mechanism turning slowly in dark light, reconstructed, no people.",
+      "motion": "slow drift",
+      "label": null,
+      "card": null,
+      "subject_box": [
+        0.3,
+        0.3,
+        0.7,
+        0.7
+      ],
+      "motion_reason": "final hero motion held over the closing question"
+    }
+  ],
+  "thumbnails": {
+    "concepts": {
+      "A": {
+        "text": {
+          "en": "2,000-YEAR-OLD COMPUTER?!",
+          "id": "KOMPUTER 2.000 TAHUN?!"
+        },
+        "recommended": true,
+        "prompt": "Close macro of real or clearly reconstructed bronze gears against deep teal and warm antique gold, dramatic directional light, no clutter, no modern digital computer, no people."
+      }
+    }
+  },
+  "evidence_boundary": {
+    "statement": "Reconstructions and illustrations are labelled. No depiction of the artifact is presented as a photograph."
+  },
+  "references": [
+    "Greek Ministry of Culture",
+    "National Archaeological Museum (Athens)",
+    "Freeth et al. (2008), Nature",
+    "UCL (2021)"
+  ],
+  "publishing": "disabled",
+  "style_suffix": ""
+}

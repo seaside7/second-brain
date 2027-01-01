@@ -21,9 +21,12 @@ import json
 from pathlib import Path
 
 import artifacts
+import llm
 import budget
 import config
+import asset_catalog as AC
 import episode_import as E
+import episode_shots as SH
 import gate
 import library
 import production as P
@@ -66,20 +69,34 @@ def fetch_script(code: str) -> dict:
 
 
 def check_plan(plan: dict, script: dict) -> list[str]:
-    """Every narration paragraph belongs to exactly one beat, in order; labels and budget are sane."""
+    """Every narration paragraph belongs to exactly one shot (or beat), in order; labels and budget are sane.
+    A plan with explicit `shots` must also pass the semantic check: every shot shows what it narrates."""
     problems = []
     counts = {len(script['languages'][lang]['narration']) for lang in LANGS}
     if len(counts) != 1:
         return ['English and Indonesian narration have different paragraph counts']
     n = counts.pop()
-    seen = [p for b in plan['beats'] for p in b['paras']]
-    if seen != list(range(n)):
-        problems.append(f'beats cover paragraphs {seen}, expected 0..{n - 1} in order')
-    for b in plan['beats']:
-        if b['type'] == 'animation' and not b.get('motion_reason'):
-            problems.append(f'beat {b["beat"]}: paid animation needs motion_reason (storytelling-critical motion)')
-        if b['type'] not in ('image', 'animation'):
-            problems.append(f'beat {b["beat"]}: unsupported type {b["type"]}')
+    shots = SH.shots_of(plan)
+    if plan.get('shots'):
+        try:
+            SH.shot_bounds(shots, n)
+        except SH.ShotError as e:
+            problems.append(f'shots: {e}')
+        for pr in SH.semantic_check(shots, script['languages']['en']['narration']):
+            problems.append(f'shot {pr["shot"]}: {pr["issue"]}')
+    else:
+        seen = [p for b in plan['beats'] for p in b['paras']]
+        if seen != list(range(n)):
+            problems.append(f'beats cover paragraphs {seen}, expected 0..{n - 1} in order')
+    for s in shots:
+        if s['type'] == 'animation' and not s.get('motion_reason'):
+            problems.append(f'shot {s["key"]}: paid animation needs motion_reason (storytelling-critical motion)')
+        if s['type'] not in ('image', 'animation'):
+            problems.append(f'shot {s["key"]}: unsupported type {s["type"]}')
+        if s['aspect'] not in ('9:16', '16:9'):
+            problems.append(f'shot {s["key"]}: unsupported aspect {s["aspect"]}')
+        if s.get('reuse_from') and not s.get('subject_box') and s['aspect'] != plan.get('format', {}).get('aspect', '9:16'):
+            problems.append(f'shot {s["key"]}: reuse from another format needs a subject_box')
     if plan['budget'].get('retake_reserve'):
         problems.append('retake reserve must be off unless the owner approves it')
     return problems
@@ -116,40 +133,78 @@ def get_or_create_job(conn, plan: dict, script: dict) -> int:
 
 # ── storyboard, reuse, estimate ─────────────────────────────────────────
 def image_beats(plan: dict) -> list[dict]:
-    return [b for b in plan['beats'] if b['type'] == 'image']
+    return [s for s in SH.shots_of(plan) if s['type'] == 'image']
+
+
+def _shot_geometry(plan: dict, shot: dict) -> tuple[bool, str]:
+    """Offline reuse check: the source is the planned catalog asset (nominal size until it exists)."""
+    src_aspect = shot.get('reuse_source_aspect', '16:9')
+    w, h = AC.nominal_size(src_aspect)
+    cand = {'type': shot['type'], 'aspect': src_aspect, 'width': w, 'height': h}
+    return AC.geometry_decision(shot, cand, shot['aspect'])
 
 
 def reuse_report(conn, job_id: int, plan: dict) -> list[dict]:
+    """Offline only (no judge call): which shots plan a reuse and whether its geometry passes.
+    The relevance judge runs after Gate 1 approval, inside generate()."""
     rows = []
-    for b in image_beats(plan):
-        row, decision = library.choose(conn, b['prompt'], episode=plan['episode'], beat=b['beat'], job_id=job_id, record=True)
-        rows.append({'beat': b['beat'], 'scene': b['scene'][:90], 'reuse': bool(row),
-                     'asset': row['path'] if row else None, 'score': decision['chosen']['total'] if row else None})
+    for s in SH.shots_of(plan):
+        if s['type'] != 'image':
+            continue
+        if s.get('reuse_from'):
+            ok, why = _shot_geometry(plan, s)
+            rows.append({'beat': s['key'], 'scene': str(s.get('subject') or s.get('scene', ''))[:90], 'reuse': False,
+                         'planned': ok, 'asset': s['reuse_from'] if ok else None, 'score': None,
+                         'why': why})
+        else:
+            rows.append({'beat': s['key'], 'scene': str(s.get('subject') or s.get('scene', ''))[:90], 'reuse': False,
+                         'planned': False, 'asset': None, 'score': None, 'why': 'new shot'})
     return rows
 
 
+def expected_new_images(plan: dict) -> int:
+    """Images generated if every planned reuse succeeds (display only; the worst case is what the cap guards)."""
+    n = 0
+    for s in SH.shots_of(plan):
+        if s['type'] == 'image' and not (s.get('reuse_from') and _shot_geometry(plan, s)[0]):
+            n += 1
+    return n
+
+
+def judge_estimate_usd() -> float:
+    """One relevance call, priced conservatively (text prompt ~400 tokens in, 300 out)."""
+    model = llm._resolved_model(JUDGE_MODULE)
+    return max(llm.estimate_usd(model, 'x' * 1600, JUDGE_SYSTEM, 300), 0.01)
+
+
 def estimate(conn, plan: dict, script: dict, reuse: list[dict]) -> list[dict]:
+    """Worst-case estimate: every image shot generated new (reuse may only lower it), judge calls for planned
+    reuses, narration at gross Google rates (the free monthly tier is not assumed), thumbnails, local rendering."""
     rate = config.get_float('USD_IDR_RATE')
-    img_usd = providers.higgsfield_estimate(config.get('HIGGSFIELD_IMAGE_MODEL'), {'prompt': 'x', 'resolution': '2k', 'aspect_ratio': '9:16'}) or 0.01
-    vid_usd = providers.higgsfield_estimate(config.get('HIGGSFIELD_VIDEO_MODEL'), {'prompt': 'x', 'duration': 5, 'resolution': '720p', 'aspect_ratio': '9:16'}) or 0.4
+    img_usd = config.get_float('HIGGSFIELD_IMAGE_USD')                       # recorded account charge (includes discount)
+    vid_usd = config.get_int('ANIMATION_SECONDS') * config.get_float('HIGGSFIELD_VIDEO_USD_PER_SEC')
     provider = plan.get('tts', {}).get('provider', 'elevenlabs')
     chars = sum(len(p) for lang in LANGS for p in script['languages'][lang]['narration'])
     if provider == 'google':
-        # Chirp 3 HD: $30 per million characters; 0 to 1 million characters free per month (official page)
+        # Chirp 3 HD: $30 per million characters; the free monthly tier is not counted (worst case)
         narr_usd = chars * config.get_float('GOOGLE_TTS_USD_PER_1M_CHARS') / 1e6
-        narr_label = f'Google Chirp 3 HD narration, all paragraphs EN + ID ({chars} chars; free monthly tier applies)'
+        narr_label = f'Google Chirp 3 HD narration, all paragraphs EN + ID ({chars} chars, gross)'
     else:
         narr_usd = chars * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000
         narr_label = f'ElevenLabs narration, all paragraphs EN + ID ({chars} credits)'
-    new_img = sum(1 for r in reuse if not r['reuse'])
-    reused = sum(1 for r in reuse if r['reuse'])
-    anim = sum(1 for b in plan['beats'] if b['type'] == 'animation')
-    thumbs = len(plan['thumbnails']['concepts']) if plan['budget'].get('include_thumbnails') else 0   # one image per concept, shared by both languages
+    shots = SH.shots_of(plan)
+    img_n = sum(1 for s in shots if s['type'] == 'image')
+    anim = sum(1 for s in shots if s['type'] == 'animation')
+    judges = sum(1 for r in reuse if r.get('planned'))
+    thumbs = len(plan['thumbnails']['concepts']) if plan['budget'].get('include_thumbnails') else 0
     items = [
         {'item': narr_label, 'usd': narr_usd},
-        {'item': f'Higgsfield new visuals x{new_img} (library reuse at >= 80: {reused})', 'usd': new_img * img_usd},
+        {'item': f'Higgsfield stills x{img_n} (worst case; planned reuse would lower this to x{expected_new_images(plan)})',
+         'usd': img_n * img_usd},
         {'item': f'Higgsfield animations x{anim} (storytelling-critical motion only)', 'usd': anim * vid_usd},
-        {'item': f'Thumbnail concepts x{thumbs} (included; composed locally)', 'usd': thumbs * img_usd},
+        {'item': f'Thumbnail images x{thumbs} (one per concept; text composed locally)', 'usd': thumbs * img_usd},
+        {'item': f'Reuse relevance judge x{judges} (paid text judge, runs only after approval)',
+         'usd': judges * judge_estimate_usd()},
         {'item': 'Local on PC: render, subtitles, SRT, labels, QA, manifests', 'usd': 0.0},
     ]
     for it in items:
@@ -157,29 +212,78 @@ def estimate(conn, plan: dict, script: dict, reuse: list[dict]) -> list[dict]:
     return items
 
 
-def gate_card(job_id: int, plan: dict, items: list[dict], reuse: list[dict]) -> str:
+def series_budget(conn, units: list[tuple[dict, dict]]) -> dict:
+    """Sums the worst case of every unit in a series and checks it against the series cap, with the retake
+    reserve counted (reserve stays unspent without a separate approval)."""
+    per = []
+    for plan, script in units:
+        reuse = reuse_report(conn, None, plan)
+        items = estimate(conn, plan, script, reuse)
+        total = sum(i['idr'] for i in items)
+        per.append({'episode': plan['episode'], 'worst_idr': total, 'job_cap_idr': plan['budget']['job_cap_idr'],
+                    'within_job_cap': total <= plan['budget']['job_cap_idr']})
+    worst = sum(p['worst_idr'] for p in per)
+    cap = int(units[0][0]['budget']['series_cap_idr'])
+    reserve = int(units[0][0]['budget']['retake_reserve_idr'])
+    return {'units': per, 'worst_idr': worst, 'retake_reserve_idr': reserve, 'cap_idr': cap,
+            'worst_plus_reserve_idr': worst + reserve, 'within_cap': worst + reserve <= cap,
+            'all_units_within_job_cap': all(p['within_job_cap'] for p in per)}
+
+
+def _narrator_label(plan: dict) -> str:
+    if plan.get('tts', {}).get('provider') == 'google':
+        return 'Google Chirp 3 HD ' + ', '.join(f'{l.upper()} {v}' for l, v in sorted((plan['tts'].get('voice_names') or {}).items()))
+    return 'ElevenLabs ' + ', '.join(f'{l.upper()} {v}' for l, v in sorted(plan.get('voices', {}).items()))
+
+
+def gate_card(job_id: int, plan: dict, items: list[dict], reuse: list[dict], series_note: str | None = None) -> str:
     total = sum(i['idr'] for i in items)
     cap = plan['budget']['job_cap_idr']
-    lines = [f'<b>Gate 1 - {plan["episode"]} full episode</b> | job #{job_id}',
-             f'Narrators: ElevenLabs Sawyer (EN), Ahmad (ID). Exact approved text in both languages.', '']
+    lines = [f'<b>Gate 1 - {plan["episode"]} ({plan.get("format", {}).get("aspect", "9:16")})</b> | job #{job_id}',
+             f'Narration: {_narrator_label(plan)}. Exact approved text in both languages.']
+    if series_note:
+        lines.append(series_note)
+    lines.append('')
     lines += [f'- {i["item"]}: Rp{i["idr"]:,}' for i in items]
-    lines += ['', f'<b>Total: Rp{total:,}</b> | cap Rp{cap:,} | no retake allowance (separate approval)']
+    lines += ['', f'<b>Worst case: Rp{total:,}</b> | unit cap Rp{cap:,} | retake reserve not included (separate approval)']
     lines += ['', '<b>Storyboard</b>:']
-    for b in plan['beats']:
+    for b in SH.shots_of(plan):
         span = f'p{b["paras"][0] + 1}' + (f'-{b["paras"][-1] + 1}' if len(b['paras']) > 1 else '')
-        mark = 'paid motion' if b['type'] == 'animation' else 'still + camera move'
-        lines.append(f'{b["beat"]}. {span} {mark}: {b["scene"][:90]}')
-    lines += ['', '<b>Library reuse (relevance at least 80):</b>']
-    lines += [f'- beat {r["beat"]}: ' + (f'reuse, score {r["score"]}' if r['reuse'] else 'generate') for r in reuse]
-    lines += ['', '<b>Thumbnail concepts</b> (text from the Doc; you choose one):']
-    for k, t in plan['thumbnails']['concepts'].items():
-        rec = ' (recommended)' if t.get('recommended') else ''
-        lines.append(f'{k}{rec}: EN "{t["text"]["en"]}" | ID "{t["text"]["id"]}"')
+        mark = 'paid motion' if b['type'] == 'animation' else 'still'
+        lines.append(f'{b["key"]}. {span} {mark}: {str(b.get("subject") or b.get("scene", ""))[:90]}')
+    lines += ['', '<b>Shared assets</b> (relevance judge after approval; needs at least 80):']
+    for r in reuse:
+        if r['planned']:
+            lines.append(f'- {r["beat"]}: planned reuse of {r["asset"]} (framing passes); new image if the judge scores below 80')
+    if not any(r['planned'] for r in reuse):
+        lines.append('- no planned reuse for this unit')
+    if plan.get('thumbnails', {}).get('concepts'):
+        lines += ['', '<b>Thumbnail</b> (recommended concept A; the other concepts are not generated unless you ask):']
+        for k, t in plan['thumbnails']['concepts'].items():
+            lines.append(f'{k}: EN "{t["text"]["en"]}" | ID "{t["text"]["id"]}"')
     lines += ['', 'Publishing and scheduling are disabled. Approve to generate and render both languages.']
     return config.redact('\n'.join(lines))
 
 
-def gate1(conn, plan: dict, script: dict, *, send: bool) -> dict:
+def series_units(series: str) -> list[tuple[dict, dict]]:
+    """Every unit plan of a series (episodes/<CODE>/plan.json with the same series) with its approved script."""
+    units = []
+    for p in sorted(EPISODES_DIR.glob('*/plan.json')):
+        plan = json.loads(p.read_text(encoding='utf-8'))
+        if plan.get('series') == series:
+            units.append((plan, fetch_script(plan['episode'])))
+    return units
+
+
+def series_note(conn, series: str) -> str:
+    sb = series_budget(conn, series_units(series))
+    state = 'within' if sb['within_cap'] and sb['all_units_within_job_cap'] else 'OVER'
+    return (f'Series {series}: worst case Rp{sb["worst_idr"]:,} + retake reserve Rp{sb["retake_reserve_idr"]:,} '
+            f'= Rp{sb["worst_plus_reserve_idr"]:,} of the Rp{sb["cap_idr"]:,} cap ({state}). Units: ' +
+            ', '.join(f'{u["episode"]} Rp{u["worst_idr"]:,}' for u in sb['units']))
+
+
+def gate1(conn, plan: dict, script: dict, *, send: bool, series_note: str | None = None) -> dict:
     problems = check_plan(plan, script)
     if problems:
         raise EngineError('plan does not match the narration: ' + '; '.join(problems))
@@ -201,26 +305,107 @@ def gate1(conn, plan: dict, script: dict, *, send: bool) -> dict:
     artifacts.save(conn, job_id, 'reuse', {'rows': reuse})
     art = artifacts.save(conn, job_id, 'estimate', {'items': items, 'total_idr': total, 'cap_idr': cap})
     ap = gate.open_gate(conn, job_id, gate.COST_GATE, art)
-    sent = gate.send_telegram(gate_card(job_id, plan, items, reuse), gate.cost_keyboard(ap['nonce']))
+    sent = gate.send_telegram(gate_card(job_id, plan, items, reuse, series_note), gate.cost_keyboard(ap['nonce']))
     if not sent.get('sent'):
         raise EngineError(f'Gate 1 not sent: {sent.get("reason")}')
     return {**result, 'sent': True}
 
 
 # ── generation (shared visuals, narration per language) ─────────────────
-def generate(conn, plan: dict, script: dict, job_id: int, *, client=None, out=print) -> dict:
+# ── shared-asset relevance judge (paid; runs only after Gate 1 approval) ─────
+JUDGE_MODULE = 'content_library_judge'     # the same judge model and scale as the library (score 0-100, threshold 80)
+JUDGE_SYSTEM = ('You score how well a generated visual matches a documentary narration line. Be strict: a visual that '
+                'shows something else must score low. Answer with JSON only.')
+
+
+def catalog_file(plan: dict) -> Path:
+    """Series-level catalog: shared visuals are stored once under the series, not under one episode."""
+    return P.episode_dir(plan.get('series', plan['episode'])) / 'assets' / AC.CATALOG_NAME
+
+
+def judge_relevance(conn, job_id, requirement: str, asset: dict, *, executor=None) -> int:
+    prompt = (f'Narration the shot must show:\n{requirement[:1200]}\n\n'
+              f'Candidate visual (its generation brief and composition):\n{asset.get("description", "")[:800]}\n\n'
+              'Return {"relevance": <0-100>, "reason": "<short>"}.')
+    text, _ = llm.call(conn, JUDGE_MODULE, prompt, system=JUDGE_SYSTEM, max_tokens=300, temperature=0.0,
+                       job_id=job_id, stage='reuse_judge', executor=executor)
+    data = llm.parse_json(text) or {}
+    try:
+        return int(max(0, min(100, float(data.get('relevance', 0)))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _requirement(script: dict, shot: dict) -> str:
+    en = script['languages']['en']['narration']
+    return ' '.join(en[p] for p in shot['paras'] if 0 <= p < len(en)) + f' | show: {shot.get("subject", "")}, {shot.get("action", "")}'
+
+
+def try_reuse(conn, plan: dict, script: dict, shot: dict, job_id: int, *, judge_executor=None) -> tuple[Path | None, str]:
+    """Offline geometry first, then the paid judge only if geometry passes. Returns (path, reason); path None = generate."""
+    cat_path = catalog_file(plan)
+    cat = AC.load(cat_path)
+    asset = next((a for a in cat['assets'] if a['id'] == shot['reuse_from']), None)
+    if asset is None:
+        return None, 'source not generated yet'
+    ok, why = AC.geometry_decision(shot, asset, shot['aspect'])
+    if not ok:
+        return None, f'framing: {why}'
+    if asset.get('relevance') is None:
+        score = judge_relevance(conn, job_id, _requirement(script, shot), asset, executor=judge_executor)
+        AC.record_relevance(cat, asset['id'], score, requirement=shot['key'])
+        AC.save(cat_path, cat)
+        asset = next(a for a in cat['assets'] if a['id'] == shot['reuse_from'])
+    ok2, why2 = AC.reuse_decision(shot, asset, shot['aspect'])
+    if not ok2:
+        return None, f'relevance: {why2}'
+    return Path(asset['path']), f'{why2}; relevance {asset["relevance"]}'
+
+
+def register_visual(plan: dict, shot: dict, path: Path) -> None:
+    cat_path = catalog_file(plan)
+    cat = AC.load(cat_path)
+    aid = f'{plan["episode"]}:{shot["key"]}'
+    if any(a['id'] == aid for a in cat['assets']):
+        return
+    v = next(x for x in render.probe(path)['streams'] if x.get('codec_type') == 'video')
+    AC.register(cat, asset_id=aid, path=str(path), type_=shot['type'], aspect=shot['aspect'],
+                width=int(v['width']), height=int(v['height']), subject_box=shot.get('subject_box'),
+                episode=plan['episode'], shot=shot['key'],
+                description=f'{shot.get("subject", "")}. {shot.get("action", "")}. {shot.get("prompt", "")}')
+    AC.save(cat_path, cat)
+
+
+
+
+
+def generate(conn, plan: dict, script: dict, job_id: int, *, client=None, out=print, judge_executor=None) -> dict:
+    """Visuals once per shot (shared by EN and ID), narration once per paragraph and language.
+    A shot with a planned reuse takes the catalogued asset only if geometry and relevance pass; otherwise it is
+    generated, which the worst-case estimate already covers. Every paid call is cached, so a retry never pays twice."""
     code = plan['episode']
     d = P.episode_dir(code)
     assets, audio = d / 'assets', d / 'audio'
     assets.mkdir(parents=True, exist_ok=True)
     audio.mkdir(parents=True, exist_ok=True)
-    visuals = {}
-    for b in plan['beats']:
-        if b['type'] == 'image':
-            visuals[b['beat']] = P.image_beat(conn, job_id, b, assets, episode=code, client=client)
+    use_library = bool(plan.get('library_reuse', True))
+    visuals, outcomes = {}, []
+    for s in SH.shots_of(plan):
+        if s['type'] == 'image' and s.get('reuse_from'):
+            path, why = try_reuse(conn, plan, script, s, job_id, judge_executor=judge_executor)
+            if path is not None:
+                visuals[s['key']] = path
+                outcomes.append({'shot': s['key'], 'outcome': 'reused', 'from': s['reuse_from'], 'why': why})
+                out(f'  visual {s["key"]}: reused {s["reuse_from"]} ({why})')
+                continue
+            outcomes.append({'shot': s['key'], 'outcome': 'generated', 'why': why})
+        if s['type'] == 'image':
+            visuals[s['key']] = P.image_beat(conn, job_id, s, assets, episode=code, client=client, use_library=use_library)
         else:
-            visuals[b['beat']] = P.higgsfield_asset(conn, job_id, b, assets, client=client)
-        out(f'  visual beat {b["beat"]}: {b["type"]} ready')
+            visuals[s['key']] = P.higgsfield_asset(conn, job_id, s, assets, client=client)
+        register_visual(plan, s, visuals[s['key']])
+        out(f'  visual {s["key"]}: {s["type"]} ready')
+    artifacts.save(conn, job_id, 'reuse_outcomes', {'rows': outcomes})
     parts = {}
     tts = plan.get('tts', {})
     provider = tts.get('provider', 'elevenlabs')
@@ -234,24 +419,22 @@ def generate(conn, plan: dict, script: dict, job_id: int, *, client=None, out=pr
         out(f'  narration {LANG_TAG[lang]}: {len(parts[lang])} paragraphs ready')
     thumbs = {}
     if plan['budget'].get('include_thumbnails'):
+        aspect = plan.get('format', {}).get('aspect', '9:16')
         for k, t in plan['thumbnails']['concepts'].items():
-            thumbs[k] = P.image_beat(conn, job_id, {'beat': f'thumb{k}', 'type': 'image', 'prompt': t['prompt']},
-                                     assets, episode=code, client=client)
-    return {'visuals': visuals, 'narration': parts, 'thumbnails': thumbs}
+            thumbs[k] = P.image_beat(conn, job_id, {'beat': f'thumb{k}', 'key': f'thumb{k}', 'type': 'image', 'aspect': aspect,
+                                                   'prompt': t['prompt']},
+                                     assets, episode=code, client=client, use_library=use_library)
+    return {'visuals': visuals, 'narration': parts, 'thumbnails': thumbs, 'reuse_outcomes': outcomes}
 
 
 # ── rendering ───────────────────────────────────────────────────────────
-def _beat_spans(plan: dict, spans: list, total: float) -> list[tuple[float, float]]:
-    """Each beat's start and end on the final timeline, from its first narration paragraph."""
-    starts = [0.0 if b['paras'][0] == 0 else spans[b['paras'][0]][0] for b in plan['beats']]
-    out = []
-    for i, s in enumerate(starts):
-        e = starts[i + 1] if i + 1 < len(starts) else total
-        out.append((s, e))
-    return out
-
-
 def render_language(d: Path, plan: dict, script: dict, lang: str, gen: dict, *, music: Path) -> dict:
+    """Renders one language in the plan's aspect (16:9 long-form or 9:16 Shorts) using the frame context."""
+    with render.frame(plan.get('format', {}).get('aspect', '9:16')):
+        return _render_language(d, plan, script, lang, gen, music=music)
+
+
+def _render_language(d: Path, plan: dict, script: dict, lang: str, gen: dict, *, music: Path) -> dict:
     code = plan['episode']
     work = d / 'work' / f'{code.lower()}_{lang}'
     work.mkdir(parents=True, exist_ok=True)
@@ -263,19 +446,20 @@ def render_language(d: Path, plan: dict, script: dict, lang: str, gen: dict, *, 
     lead = render.LEAD_IN
     spans = [(a + lead, b + lead) for a, b in raw]
     total = render.duration(narr) + lead + 0.1
-    bounds = _beat_spans(plan, spans, total)
+    shots = SH.shots_of(plan)
+    bounds = SH.shot_timeline(shots, spans, total)          # one timeline for beats and shots (same result for beats)
     beat_durs = [e - s for s, e in bounds]
     lens, _ = render.xfade_plan(beat_durs)
     clips, overlays = [], []
-    for i, b in enumerate(plan['beats']):
+    for i, b in enumerate(shots):
         dur = lens[i]
-        o = work / f'clip{b["beat"]:02d}.mp4'
+        o = work / f'clip_{b["key"]}.mp4'
         label = (b.get('label') or {}).get(lang)
         card = (b.get('card') or {}).get(lang)
         if card:
             card = card.split('\n')[0].strip()                 # rule 24: one reference line on screen
         style = 'pull' if 'out' in (b.get('motion') or '') else render.style_for(i)
-        src = gen['visuals'][b['beat']]
+        src = gen['visuals'][b['key']]
         if b['type'] == 'animation':
             render.video_clip(src, dur, o, style=style, label=label, card=card)
         else:
@@ -285,7 +469,7 @@ def render_language(d: Path, plan: dict, script: dict, lang: str, gen: dict, *, 
             t0, t1 = bounds[i]
             width = max(len(t) * size * 0.55 for t, size in render.overlay_lines(label, card))
             x0 = (render.W - width) / 2
-            overlays.append({'name': f'overlay_beat{b["beat"]:02d}', 't0': t0, 't1': t1, 'x0': x0, 'y0': render.OVERLAY_Y,
+            overlays.append({'name': f'overlay_{b["key"]}', 't0': t0, 't1': t1, 'x0': x0, 'y0': render.OVERLAY_Y,
                              'x1': x0 + width, 'y1': render.OVERLAY_Y + render.overlay_block_height(label, card)})
     subs = work / 'subs.ass'
     sub_events = render.write_ass(paras, spans, subs)
@@ -337,10 +521,11 @@ def render_all(d: Path, plan: dict, script: dict, gen: dict) -> dict:
         render.synth_music(float(plan['format']['max_seconds']), music)
     results = {lang: render_language(d, plan, script, lang, gen, music=music) for lang in LANGS}
     # thumbnails: shared concept image per concept, text localised per language
-    for k, img in gen.get('thumbnails', {}).items():
-        for lang in LANGS:
-            out = d / 'final' / f'{code}_{LANG_TAG[lang]}_thumbnail_{k}.jpg'
-            render.thumbnail_pro(img, plan['thumbnails']['concepts'][k]['text'][lang], out)
+    with render.frame(plan.get('format', {}).get('aspect', '9:16')):
+        for k, img in gen.get('thumbnails', {}).items():
+            for lang in LANGS:
+                out = d / 'final' / f'{code}_{LANG_TAG[lang]}_thumbnail_{k}.jpg'
+                render.thumbnail_pro(img, plan['thumbnails']['concepts'][k]['text'][lang], out)
     return results
 
 
@@ -356,7 +541,7 @@ def cost_summary(conn, job_id: int) -> dict:
 
 def write_manifest(d: Path, plan: dict, script: dict, job_id: int, results: dict, costs: dict, reuse: list[dict]) -> Path:
     code = plan['episode']
-    ai_used = any(b['type'] == 'image' or b['type'] == 'animation' for b in plan['beats'])
+    ai_used = any(b['type'] == 'image' or b['type'] == 'animation' for b in SH.shots_of(plan))
     m = {'episode': code, 'job_id': job_id, 'created_at': now(), 'source_doc': script.get('doc_id'),
          'narration_sha256': script.get('narration_sha256'),
          'languages': {l: {'title': results[l]['title'], 'final': Path(results[l]['final']).name,
@@ -399,14 +584,14 @@ def revise(conn, plan: dict, script_base: dict, spec: dict, *, client=None, out=
     return run(conn, plan, script, client=client, out=out, send_gate2=send_gate2)
 
 
-def run(conn, plan: dict, script: dict, *, client=None, out=print, send_gate2: bool = True) -> dict:
+def run(conn, plan: dict, script: dict, *, client=None, out=print, send_gate2: bool = True, judge_executor=None) -> dict:
     code = plan['episode']
     job_id = get_or_create_job(conn, plan, script)
     st = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
     if st not in ('GENERATING_ASSETS', 'ASSEMBLING'):
         raise EngineError(f'job #{job_id} is in {st}; Gate 1 must be approved first (state GENERATING_ASSETS)')
     d = P.episode_dir(code)
-    gen = generate(conn, plan, script, job_id, client=client, out=out)     # finished assets are reused, never paid twice
+    gen = generate(conn, plan, script, job_id, client=client, out=out, judge_executor=judge_executor)   # cached: never paid twice
     if st == 'GENERATING_ASSETS':
         sm.transition(conn, job_id, 'ASSEMBLING', reason='assets ready; rendering both languages')
     results = render_all(d, plan, script, gen)

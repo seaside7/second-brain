@@ -475,7 +475,8 @@ def cmd_episode(a) -> int:
         plan = EE.load_plan(a.code)
         script = EE.fetch_script(a.code)
         if a.action == 'gate1':
-            res = EE.gate1(conn, plan, script, send=a.send)
+            note = EE.series_note(conn, plan['series']) if plan.get('series') else None
+            res = EE.gate1(conn, plan, script, send=a.send, series_note=note)
             print(json.dumps({k: v for k, v in res.items() if k != 'reuse'}, indent=1, ensure_ascii=False, default=str))
             print('Gate 1 sent to Telegram.' if res.get('sent') else 'dry run: nothing sent, nothing generated.')
             return 0

@@ -14,6 +14,7 @@ sys.path.insert(0, str(SCRIPTS))
 import config  # noqa: E402
 config.load_env()
 import artifacts  # noqa: E402
+import asset_catalog as AC  # noqa: E402
 import episode_engine as EE  # noqa: E402
 import gate  # noqa: E402
 import production as P  # noqa: E402
@@ -128,6 +129,218 @@ class PlanRules(unittest.TestCase):
         self.assertEqual(real['cta']['text']['id'], 'Tulis jawabanmu di komentar!')
 
 
+def make_shot_plan(aspect='9:16'):
+    """Same episode as make_plan, written as explicit shots (one shot per paragraph, one with a cut inside a paragraph)."""
+    plan = make_plan()
+    plan['format']['aspect'] = aspect
+    plan['shots'] = [
+        {'id': 'sea', 'key': 'sea', 'paras': [0], 'cut_in': 0.0, 'cut_out': 1.0, 'type': 'image', 'subject': 'sea opening',
+         'action': 'sea parting to reveal a dry path', 'prompt': 'Calm sea parting at dawn, no people.', 'motion': 'slow push-in',
+         'subject_box': [0.3, 0.3, 0.7, 0.7], 'label': None, 'card': None},
+        {'id': 'wind', 'key': 'wind', 'paras': [1], 'cut_in': 0.0, 'cut_out': 1.0, 'type': 'animation', 'subject': 'wind',
+         'action': 'wind pushing water back', 'prompt': 'Slow wind over shallow water, no people.',
+         'motion_reason': 'wind is storytelling-critical', 'video_model': 'meta/muse-video-2.0/text-to-video',
+         'label': None, 'card': {'en': 'Quran, Taha 20:77', 'id': 'QS Taha 20:77'}},
+        {'id': 'ship', 'key': 'ship', 'paras': [2], 'cut_in': 0.0, 'cut_out': 1.0, 'type': 'image', 'subject': 'ship crossing',
+         'action': 'a ship could cross such a path', 'prompt': 'Wake of a wooden vessel on calm water, no people.',
+         'label': {'en': 'Hypothetical comparison', 'id': 'Perbandingan hipotetis'}, 'card': None},
+        {'id': 'question', 'key': 'question', 'paras': [3], 'cut_in': 0.0, 'cut_out': 1.0, 'type': 'image',
+         'subject': 'explanation', 'action': 'golden hour corridor for the explanation',
+         'prompt': 'Golden hour sea corridor, no people.', 'label': None, 'card': None},
+    ]
+    del plan['beats']
+    return plan
+
+
+class ShotPlanRules(unittest.TestCase):
+    def test_valid_shot_plan_passes_coverage_and_semantics(self):
+        self.assertEqual(EE.check_plan(make_shot_plan(), make_script()), [])
+
+    def test_shot_plan_inherits_16x9_aspect(self):
+        plan = make_shot_plan('16:9')
+        self.assertTrue(all(s['aspect'] == '16:9' for s in EE.SH.shots_of(plan)))
+        self.assertEqual(EE.check_plan(plan, make_script()), [])
+
+    def test_unrelated_shot_blocks_the_plan(self):
+        plan = make_shot_plan()
+        plan['shots'][2].update(subject='mountain lake', action='sunset reflections on a lake', label=None)
+        problems = EE.check_plan(plan, make_script())
+        self.assertTrue(any('ship' in p and 'narrates' in p for p in problems), problems)
+
+    def test_generic_placeholder_blocks_the_plan(self):
+        plan = make_shot_plan()
+        plan['shots'][3].update(subject='scene', action='generic related visual')
+        self.assertTrue(any('generic placeholder' in p for p in EE.check_plan(plan, make_script())))
+
+    def test_shot_gap_blocks_the_plan(self):
+        plan = make_shot_plan()
+        plan['shots'][1]['paras'] = [1]
+        plan['shots'][1]['cut_out'] = 0.5
+        self.assertTrue(any('shots:' in p for p in EE.check_plan(plan, make_script())))
+
+    def test_beat_plans_skip_the_semantic_gate(self):
+        # the approved EP002 beats carry scene text only; their semantic check stays off so the approval still holds
+        self.assertEqual(EE.check_plan(make_plan(), make_script()), [])
+
+
+class ReuseAndBudget(unittest.TestCase):
+    """Offline rules: no judge call before approval, reuse only when geometry and relevance pass, series cap."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self._env = {k: os.environ.get(k) for k in ('STUDIO_STORAGE_DIR', 'LIBRARY_ENABLED')}
+        os.environ['STUDIO_STORAGE_DIR'] = str(self.dir / 'media')
+        os.environ['LIBRARY_ENABLED'] = 'false'
+        self.conn = schema.open_db(self.dir / 'studio.db')
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def _source(self, relevance=None, box=(0.36, 0.3, 0.64, 0.7)):
+        cat_path = self.dir / 'media' / 'EP003' / 'assets' / 'catalog.json'
+        cat = AC.load(cat_path)
+        AC.register(cat, asset_id='EP003-LF:lf02', path=str(self.dir / 'lf02.png'), type_='image', aspect='16:9',
+                    width=1920, height=1080, subject_box=box, episode='EP003-LF', shot='lf02', description='bronze gears')
+        if relevance is not None:
+            AC.record_relevance(cat, 'EP003-LF:lf02', relevance, requirement='x')
+        AC.save(cat_path, cat)
+        (self.dir / 'lf02.png').write_bytes(b'x')
+        return cat_path
+
+    def _plan(self):
+        plan = make_shot_plan()
+        plan['series'] = 'EP003'
+        plan['shots'][0].update(key='sh1', reuse_from='EP003-LF:lf02', reuse_source_aspect='16:9',
+                                subject_box=[0.36, 0.3, 0.64, 0.7], type='image', subject='bronze gears', action='gears turning')
+        plan['shots'][0].pop('motion_reason', None)
+        return plan
+
+    def test_no_judge_call_before_approval(self):
+        plan, script = self._plan(), make_script()
+        self._source()
+        real = EE.judge_relevance
+        EE.judge_relevance = lambda *a, **k: (_ for _ in ()).throw(AssertionError('judge called before approval'))
+        try:
+            rows = EE.reuse_report(self.conn, None, plan)
+            items = EE.estimate(self.conn, plan, script, rows)
+        finally:
+            EE.judge_relevance = real
+        self.assertTrue(rows[0]['planned'])
+        self.assertTrue(any('judge' in i['item'] for i in items))
+
+    def test_reuse_needs_geometry_then_relevance(self):
+        plan = self._plan()
+        shot = EE.SH.shots_of(plan)[0]
+        calls = []
+
+        def judge(module, prompt, system, max_tokens, temperature, timeout):
+            calls.append(prompt)
+            return True, json.dumps({'relevance': self.score, 'reason': 'test'}), {}
+        self.score = 91
+        self._source()
+        path, why = EE.try_reuse(self.conn, plan, make_script(), shot, None, judge_executor=judge)
+        self.assertEqual(path, self.dir / 'lf02.png')
+        self.assertEqual(len(calls), 1)
+        # judged once; the score is stored, so a second run makes no new judge call
+        path, why = EE.try_reuse(self.conn, plan, make_script(), shot, None, judge_executor=judge)
+        self.assertEqual(len(calls), 1)
+
+    def test_low_relevance_falls_back_to_generation(self):
+        plan = self._plan()
+        shot = EE.SH.shots_of(plan)[0]
+        self._source()
+        self.score = 60
+        judge = lambda *a, **k: (True, json.dumps({'relevance': self.score}), {})
+        path, why = EE.try_reuse(self.conn, plan, make_script(), shot, None, judge_executor=judge)
+        self.assertIsNone(path)
+        self.assertIn('relevance', why)
+
+    def test_wide_subject_never_reused_and_never_judged(self):
+        plan = self._plan()
+        shot = EE.SH.shots_of(plan)[0]
+        shot['subject_box'] = [0.1, 0.3, 0.9, 0.7]
+        self._source()
+        judge = lambda *a, **k: self.fail('judge must not run when framing fails')
+        path, why = EE.try_reuse(self.conn, plan, make_script(), shot, None, judge_executor=judge)
+        self.assertIsNone(path)
+        self.assertIn('framing', why)
+
+    def test_unknown_source_falls_back(self):
+        plan, shot = self._plan(), self._plan()['shots'][0]
+        path, why = EE.try_reuse(self.conn, plan, make_script(), shot, None, judge_executor=None)
+        self.assertIsNone(path)
+        self.assertIn('not generated', why)
+
+    def test_series_cap_is_enforced_on_worst_case(self):
+        plan, script = make_plan(), make_script()
+        plan['budget'].update(series_cap_idr=80000, retake_reserve_idr=3630, job_cap_idr=30000)
+        ok = EE.series_budget(self.conn, [(plan, script)])
+        self.assertTrue(ok['within_cap'])
+        plan['budget']['series_cap_idr'] = 1000
+        self.assertFalse(EE.series_budget(self.conn, [(plan, script)])['within_cap'])
+
+
+class PerShotModelDB(unittest.TestCase):
+    """Database-level: each shot's model and aspect become their own paid asset, cached by key."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self._env = {k: os.environ.get(k) for k in ('STUDIO_STORAGE_DIR', 'LIBRARY_ENABLED')}
+        os.environ['STUDIO_STORAGE_DIR'] = str(self.dir / 'media')
+        os.environ['LIBRARY_ENABLED'] = 'false'
+        self.conn = schema.open_db(self.dir / 'studio.db')
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_per_shot_models_are_separate_cached_assets(self):
+        plan, script = make_shot_plan('16:9'), make_script()
+        job_id = EE.get_or_create_job(self.conn, plan, script)
+        client = FakeClient(self.dir / 'fake')
+        (self.dir / 'fake').mkdir()
+        out = self.dir / 'assets'
+        out.mkdir()
+        default_img = {'type': 'image', 'key': 'a', 'beat': 'a', 'prompt': 'Calm sea, no people.', 'aspect': '16:9'}
+        alt_img = {**default_img, 'key': 'b', 'beat': 'b', 'model': 'meta/alt-image-model'}
+        P.higgsfield_asset(self.conn, job_id, default_img, out, client=client)
+        P.higgsfield_asset(self.conn, job_id, alt_img, out, client=client)
+        self.assertEqual(client.calls['image'], 2)
+        # the same shot again is cached: no second paid call
+        P.higgsfield_asset(self.conn, job_id, alt_img, out, client=client)
+        self.assertEqual(client.calls['image'], 2)
+        models = [r[0] for r in self.conn.execute("SELECT model FROM asset WHERE job_id=? AND kind='image' ORDER BY id", (job_id,))]
+        self.assertEqual(models, [config.get('HIGGSFIELD_IMAGE_MODEL'), 'meta/alt-image-model'])
+        aspects = [json.loads(r[0])['aspect_ratio'] for r in self.conn.execute("SELECT params_json FROM asset WHERE job_id=? ORDER BY id", (job_id,))]
+        self.assertEqual(aspects, ['16:9', '16:9'])
+
+    def test_video_model_override_is_its_own_asset(self):
+        plan, script = make_shot_plan(), make_script()
+        job_id = EE.get_or_create_job(self.conn, plan, script)
+        client = FakeClient(self.dir / 'fake')
+        (self.dir / 'fake').mkdir()
+        out = self.dir / 'assets'
+        out.mkdir()
+        anim = {'type': 'animation', 'key': 'v', 'beat': 'v', 'prompt': 'Slow wind, no people.', 'aspect': '9:16',
+                'video_model': 'meta/alt-video-model'}
+        P.higgsfield_asset(self.conn, job_id, anim, out, client=client)
+        models = [r[0] for r in self.conn.execute("SELECT model FROM asset WHERE job_id=? AND kind='video'", (job_id,))]
+        self.assertEqual(models, ['meta/alt-video-model'])
+
+
 class FullLocalRun(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -183,6 +396,25 @@ class FullLocalRun(unittest.TestCase):
         self.assertEqual(man['scheduling'], 'disabled')
         st = self.conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
         self.assertEqual(st, 'VIDEO_APPROVAL_PENDING')
+
+    def test_shot_plan_16x9_local_run_renders_both_languages(self):
+        plan, script = make_shot_plan('16:9'), make_script()
+        plan_dry = EE.gate1(self.conn, plan, script, send=False)
+        job_id = plan_dry['job_id']
+        for st in ('STORYBOARDED', 'COST_APPROVAL_PENDING', 'GENERATING_ASSETS'):
+            sm.transition(self.conn, job_id, st, reason='test approval path')
+        client = FakeClient(self.dir / 'fake')
+        (self.dir / 'fake').mkdir()
+        summary = EE.run(self.conn, plan, script, client=client, out=lambda *a, **k: None, send_gate2=False)
+        d = Path(os.environ['STUDIO_STORAGE_DIR']) / 'EPTEST'
+        for tag, lang in (('EN', 'en'), ('ID', 'id')):
+            final = d / 'final' / f'EPTEST_{tag}.mp4'
+            self.assertTrue(final.exists(), final)
+            v = next(x for x in render.probe(final)['streams'] if x.get('codec_type') == 'video')
+            self.assertEqual((int(v['width']), int(v['height'])), (1920, 1080))
+            self.assertIn('passed', summary['results'][lang])
+        self.assertEqual(client.calls['video'], 1, 'one paid animation shot')
+        self.assertEqual(client.calls['tts'], 8, 'every paragraph in both languages, once each')
 
     def test_run_refuses_without_gate1_approval(self):
         plan, script = make_plan(), make_script()

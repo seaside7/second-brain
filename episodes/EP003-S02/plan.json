@@ -1,0 +1,216 @@
+{
+  "episode": "EP003-S02",
+  "series": "EP003",
+  "title": {
+    "id": "Bagaimana Yunani Kuno Memprediksi Gerhana?",
+    "en": "How Did Ancient Greeks Predict Eclipses?"
+  },
+  "pillar": "Ancient history",
+  "voices": {
+    "en": "en_google",
+    "id": "id_google"
+  },
+  "tts": {
+    "provider": "google",
+    "voice_keys": {
+      "en": "en_google",
+      "id": "id_google"
+    },
+    "elevenlabs_enabled": false,
+    "voice_names": {
+      "en": "Orus",
+      "id": "Charon"
+    }
+  },
+  "budget": {
+    "job_cap_idr": 6330,
+    "series_cap_idr": 80000,
+    "retake_reserve_idr": 3630,
+    "include_thumbnails": false,
+    "retake_reserve": false
+  },
+  "library_reuse": false,
+  "format": {
+    "aspect": "9:16",
+    "target_seconds": [
+      120,
+      180
+    ],
+    "max_seconds": 180
+  },
+  "cta": {
+    "text": {
+      "en": "Share your opinion in the comments!",
+      "id": "Tulis pendapat Anda di kolom komentar!"
+    },
+    "seconds": 3.0
+  },
+  "shots": [
+    {
+      "id": "sh1",
+      "key": "sh1",
+      "paras": [
+        0
+      ],
+      "type": "animation",
+      "subject": "Moon crossing the Sun during eclipses",
+      "action": "night sky with the Moon at an eclipse",
+      "prompt": "Night sky with the Moon crossing the Sun during an eclipse, vertical composition, no people.",
+      "motion": "slow push-in",
+      "label": null,
+      "card": null,
+      "motion_reason": "hook: the eclipse is the Short hook",
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh2",
+      "key": "sh2",
+      "paras": [
+        1,
+        2,
+        3
+      ],
+      "type": "image",
+      "subject": "Antikythera Mechanism gears in a museum case",
+      "action": "the machine built around the second century BCE",
+      "prompt": "Antikythera Mechanism gears in a museum case, vertical composition, illustration, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Museum object (illustration)",
+        "id": "Objek museum (ilustrasi)"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh3",
+      "key": "sh3",
+      "paras": [
+        4,
+        5,
+        6
+      ],
+      "type": "image",
+      "subject": "Saros spiral scale on the back of the mechanism",
+      "action": "Sun, Earth and Moon line up over 223 lunar months",
+      "prompt": "Back of a bronze mechanism with a spiral scale, Saros diagram, vertical composition, labelled, no people.",
+      "motion": "slow pull-out",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.25,
+        0.64,
+        0.75
+      ],
+      "reuse_from": "EP003-LF:lf12",
+      "reuse_source_aspect": "16:9",
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh4",
+      "key": "sh4",
+      "paras": [
+        7,
+        8,
+        9
+      ],
+      "type": "image",
+      "subject": "gears turning at carefully chosen ratios",
+      "action": "pointer moving along a spiral scale",
+      "prompt": "Bronze gears turning with a pointer on a spiral scale, vertical composition, schematic, no people.",
+      "motion": "pan",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh5",
+      "key": "sh5",
+      "paras": [
+        10,
+        11
+      ],
+      "type": "image",
+      "subject": "Moon phases on a bronze dial",
+      "action": "user sets the date and the pointer shows when an eclipse may occur",
+      "prompt": "Bronze dial with the Moon phases and a date pointer, labelled reconstruction, vertical composition, no people.",
+      "motion": "pan",
+      "label": {
+        "en": "Labelled reconstruction",
+        "id": "Rekonstruksi berlabel"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.3,
+        0.64,
+        0.7
+      ],
+      "reuse_from": "EP003-LF:lf11",
+      "reuse_source_aspect": "16:9",
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh6",
+      "key": "sh6",
+      "paras": [
+        12,
+        13,
+        14
+      ],
+      "type": "image",
+      "subject": "ancient Greek festival calendar dial",
+      "action": "Nature study of the athletic festival calendar",
+      "prompt": "Dial diagram for an ancient Greek festival calendar, vertical composition, labelled, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Schematic",
+        "id": "Skematis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh7",
+      "key": "sh7",
+      "paras": [
+        15,
+        16
+      ],
+      "type": "image",
+      "subject": "gears in warm light",
+      "action": "viewers asked how ancient engineers translated the cosmos into gears",
+      "prompt": "Bronze gears in warm light, vertical composition, no people.",
+      "motion": "slow drift",
+      "label": null,
+      "card": null,
+      "aspect": "9:16"
+    }
+  ],
+  "thumbnails": {
+    "concepts": {}
+  },
+  "evidence_boundary": {
+    "statement": "Reconstructions and illustrations are labelled. No depiction of the artifact is presented as a photograph."
+  },
+  "references": [
+    "Greek Ministry of Culture",
+    "National Archaeological Museum (Athens)",
+    "Freeth et al. (2008), Nature",
+    "UCL (2021)"
+  ],
+  "publishing": "disabled",
+  "style_suffix": ""
+}

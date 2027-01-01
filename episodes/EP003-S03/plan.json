@@ -1,0 +1,215 @@
+{
+  "episode": "EP003-S03",
+  "series": "EP003",
+  "title": {
+    "id": "Apakah Manusia Pernah Kehilangan Teknologi Kuno?",
+    "en": "Did Humanity Lose Ancient Technology?"
+  },
+  "pillar": "Ancient history",
+  "voices": {
+    "en": "en_google",
+    "id": "id_google"
+  },
+  "tts": {
+    "provider": "google",
+    "voice_keys": {
+      "en": "en_google",
+      "id": "id_google"
+    },
+    "elevenlabs_enabled": false,
+    "voice_names": {
+      "en": "Orus",
+      "id": "Charon"
+    }
+  },
+  "budget": {
+    "job_cap_idr": 6300,
+    "series_cap_idr": 80000,
+    "retake_reserve_idr": 3630,
+    "include_thumbnails": false,
+    "retake_reserve": false
+  },
+  "library_reuse": false,
+  "format": {
+    "aspect": "9:16",
+    "target_seconds": [
+      120,
+      180
+    ],
+    "max_seconds": 180
+  },
+  "cta": {
+    "text": {
+      "en": "Share your opinion in the comments!",
+      "id": "Tulis pendapat Anda di kolom komentar!"
+    },
+    "seconds": 3.0
+  },
+  "shots": [
+    {
+      "id": "sh1",
+      "key": "sh1",
+      "paras": [
+        0
+      ],
+      "type": "animation",
+      "subject": "timeline of ancient and modern technology",
+      "action": "technology seemingly moving forward in a straight line",
+      "prompt": "Timeline of ancient and modern technology as a glowing line over ancient ruins, vertical, no people.",
+      "motion": "slow push-in",
+      "label": null,
+      "card": null,
+      "motion_reason": "hook: the straight-line timeline is the Short hook",
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh2",
+      "key": "sh2",
+      "paras": [
+        1,
+        2
+      ],
+      "type": "image",
+      "subject": "sponge divers on the seabed",
+      "action": "divers found the shipwreck near Antikythera in 1900",
+      "prompt": "Sponge divers on a seabed beside an ancient shipwreck, vertical composition, illustration, no faces.",
+      "motion": "slow pan right",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.35,
+        0.3,
+        0.65,
+        0.8
+      ],
+      "reuse_from": "EP003-LF:lf03",
+      "reuse_source_aspect": "16:9",
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh3",
+      "key": "sh3",
+      "paras": [
+        3,
+        4
+      ],
+      "type": "image",
+      "subject": "bronze gear machine from the ancient world",
+      "action": "the Antikythera Mechanism on display",
+      "prompt": "Bronze gear machine on a museum display, vertical composition, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Museum object (illustration)",
+        "id": "Objek museum (ilustrasi)"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh4",
+      "key": "sh4",
+      "paras": [
+        5,
+        6,
+        7
+      ],
+      "type": "image",
+      "subject": "ancient scroll and astronomical instrument linked to Archimedes and Hipparchus",
+      "action": "mechanical knowledge from the ancient world, no portrait",
+      "prompt": "Ancient Greek scroll beside an astronomical instrument, vertical composition, no portrait, context image.",
+      "motion": "pan",
+      "label": {
+        "en": "Context, not evidence of authorship",
+        "id": "Konteks, bukan bukti pembuat"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh5",
+      "key": "sh5",
+      "paras": [
+        8,
+        9,
+        10
+      ],
+      "type": "image",
+      "subject": "bronze tools melted in a crucible",
+      "action": "records disappear as bronze is melted down",
+      "prompt": "Crucible pouring molten bronze in a dark workshop, vertical composition, no people.",
+      "motion": "push-in",
+      "label": {
+        "en": "Illustration",
+        "id": "Ilustrasi"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh6",
+      "key": "sh6",
+      "paras": [
+        11,
+        12,
+        13
+      ],
+      "type": "image",
+      "subject": "empty seabed with a long shadow",
+      "action": "divers never found the shipwreck",
+      "prompt": "Empty seabed with a long shadow, vertical composition, hypothetical scene, no people.",
+      "motion": "drift",
+      "label": {
+        "en": "Hypothetical",
+        "id": "Hipotetis"
+      },
+      "evidence": "reconstruction",
+      "card": null,
+      "subject_box": [
+        0.36,
+        0.3,
+        0.64,
+        0.7
+      ],
+      "reuse_from": "EP003-LF:lf23",
+      "reuse_source_aspect": "16:9",
+      "aspect": "9:16"
+    },
+    {
+      "id": "sh7",
+      "key": "sh7",
+      "paras": [
+        14,
+        15
+      ],
+      "type": "image",
+      "subject": "gears in light",
+      "action": "question whether technology always advances continuously",
+      "prompt": "Bronze gears in light, vertical composition, no people.",
+      "motion": "slow drift",
+      "label": null,
+      "card": null,
+      "aspect": "9:16"
+    }
+  ],
+  "thumbnails": {
+    "concepts": {}
+  },
+  "evidence_boundary": {
+    "statement": "Reconstructions and illustrations are labelled. No depiction of the artifact is presented as a photograph."
+  },
+  "references": [
+    "Greek Ministry of Culture",
+    "National Archaeological Museum (Athens)",
+    "Freeth et al. (2008), Nature",
+    "UCL (2021)"
+  ],
+  "publishing": "disabled",
+  "style_suffix": ""
+}

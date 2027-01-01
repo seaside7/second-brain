@@ -326,16 +326,20 @@ def paid_asset(conn, job_id: int, *, kind: str, provider: str, model: str, param
 
 
 def higgsfield_asset(conn, job_id, beat: dict, out_dir: Path, *, client=None) -> Path:
+    """One Higgsfield output for a shot or beat. A shot may name its own model ('model' for images,
+    'video_model' for animation) and aspect ('aspect', default 9:16). Cache keys include the model and body,
+    so each model/aspect combination is its own paid asset and a retry never pays twice."""
     p = client or providers
+    aspect = beat.get('aspect', '9:16')
     if beat['type'] == 'image':
-        endpoint = config.get('HIGGSFIELD_IMAGE_MODEL')
-        body = {'prompt': beat['prompt'], 'resolution': '2k', 'aspect_ratio': '9:16'}
+        endpoint = beat.get('model') or config.get('HIGGSFIELD_IMAGE_MODEL')
+        body = {'prompt': beat['prompt'], 'resolution': '2k', 'aspect_ratio': aspect}
         usd_est = config.get_float('HIGGSFIELD_IMAGE_USD')
         ext, units = 'png', {'images': 1}
     else:
-        endpoint = config.get('HIGGSFIELD_VIDEO_MODEL')
+        endpoint = beat.get('video_model') or config.get('HIGGSFIELD_VIDEO_MODEL')
         secs = config.get_int('ANIMATION_SECONDS')
-        body = {'prompt': beat['prompt'], 'duration': secs, 'resolution': '720p', 'aspect_ratio': '9:16'}
+        body = {'prompt': beat['prompt'], 'duration': secs, 'resolution': '720p', 'aspect_ratio': aspect}
         usd_est = secs * config.get_float('HIGGSFIELD_VIDEO_USD_PER_SEC')
         ext, units = 'mp4', {'seconds': secs}
 
@@ -347,7 +351,7 @@ def higgsfield_asset(conn, job_id, beat: dict, out_dir: Path, *, client=None) ->
             raise providers.ProviderError('Higgsfield returned no output URL')
         return p.download(url), {'url': url, 'request_id': sub.get('request_id')}
 
-    path = out_dir / f'beat{beat["beat"]}_{beat["type"]}.{ext}'
+    path = out_dir / f'{beat.get("key") or "beat" + str(beat["beat"])}_{beat["type"]}.{ext}'
     # Higgsfield's own estimate reflects account discounts; reserve at list price (worst case), record the estimate.
     quoted = p.higgsfield_estimate(endpoint, body) if hasattr(p, 'higgsfield_estimate') else None
     charge = quoted if quoted is not None else usd_est
@@ -366,13 +370,17 @@ def image_cached(conn, prompt: str):
 
 
 def image_beat(conn, job_id, beat: dict, out_dir: Path, *, episode: str, client=None, judge_executor=None,
-               describe_executor=None, exclude_paths=()) -> Path:
-    """Image for a beat: exact cache hit -> library reuse (score >= 80, repetition rules) -> generate + register."""
+               describe_executor=None, exclude_paths=(), use_library: bool = True) -> Path:
+    """Image for a beat: exact cache hit -> library reuse (score >= 80, repetition rules) -> generate + register.
+    use_library=False (plan setting) skips the library judge entirely: no paid judge call is made."""
     import library
+    if beat.get('model') or beat.get('aspect', '9:16') != '9:16':
+        # a shot with its own model or aspect is generated (or cached) by its own key, not by the library
+        return higgsfield_asset(conn, job_id, beat, out_dir, client=client)
     hit = image_cached(conn, beat['prompt'])
     if hit:
         return hit
-    if not config.flag('LIBRARY_ENABLED'):
+    if not use_library or not config.flag('LIBRARY_ENABLED'):
         return higgsfield_asset(conn, job_id, beat, out_dir, client=client)
     row, decision = library.choose(conn, beat['prompt'], episode=episode, beat=beat['beat'], job_id=job_id,
                                    executor=judge_executor, exclude_paths=exclude_paths)
