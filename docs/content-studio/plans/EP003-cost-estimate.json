@@ -1,0 +1,67 @@
+{
+ "narration": {
+  "long_form_chars": 15810,
+  "shorts_chars": 10193,
+  "credits": 26003,
+  "elevenlabs_usd": 7.8,
+  "elevenlabs_idr": 128715
+ },
+ "A": {
+  "name": "A cost efficient",
+  "long_form_shots": 30,
+  "shorts_shots_total": 36,
+  "shorts_shots_reused_from_long_form": 12,
+  "shorts_shots_new": 24,
+  "new_images": 50,
+  "new_animations": 4,
+  "thumbnails_images": 4,
+  "elevenlabs_credits": 26003,
+  "usd": {
+   "elevenlabs": 7.8,
+   "images": 0.5,
+   "animations": 1.6,
+   "thumbnails": 0.04
+  },
+  "usd_total": 9.94,
+  "idr": {
+   "elevenlabs": 128715,
+   "images": 8250,
+   "animations": 26400,
+   "thumbnails": 660
+  },
+  "idr_total": 164025,
+  "saved_by_sharing_visuals_across_languages_idr": 35310,
+  "long_form_only_idr": 109114
+ },
+ "B": {
+  "name": "B cinematic (recommended)",
+  "long_form_shots": 30,
+  "shorts_shots_total": 36,
+  "shorts_shots_reused_from_long_form": 6,
+  "shorts_shots_new": 30,
+  "new_images": 56,
+  "new_animations": 15,
+  "thumbnails_images": 4,
+  "elevenlabs_credits": 26003,
+  "usd": {
+   "elevenlabs": 7.8,
+   "images": 0.56,
+   "animations": 6.0,
+   "thumbnails": 0.04
+  },
+  "usd_total": 14.4,
+  "idr": {
+   "elevenlabs": 128715,
+   "images": 9240,
+   "animations": 99000,
+   "thumbnails": 660
+  },
+  "idr_total": 237615,
+  "saved_by_sharing_visuals_across_languages_idr": 108900,
+  "long_form_only_idr": 142114
+ },
+ "incremental_per_short_idr": {
+  "A": 9069,
+  "B": 15834
+ }
+}
