@@ -236,9 +236,11 @@ def doc_metadata(text: str) -> dict:
     return out
 
 
-def build_metadata(script: dict, meta: dict, lang: str) -> dict:
+def build_metadata(script: dict, meta: dict, lang: str, *, sources: list[str] | None = None) -> dict:
+    """sources: the episode's own references block (defaults to EP001's for backwards compatibility)."""
     m = meta[lang]
-    desc = '\n\n'.join([m['description'], '\n'.join(SOURCES[lang]), m['hashtags']])
+    block = sources if sources is not None else SOURCES[lang]
+    desc = '\n\n'.join([m['description'], '\n'.join(block), m['hashtags']])
     tags = [t.strip() for t in m['keywords'].split(',') if t.strip()]
     return {'title': script['languages'][lang]['title'][:100], 'description': desc[:4900], 'tags': tags,
             'categoryId': EDUCATION, 'defaultLanguage': lang, 'defaultAudioLanguage': lang}

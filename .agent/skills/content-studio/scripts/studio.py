@@ -479,6 +479,12 @@ def cmd_episode(a) -> int:
             print(json.dumps({k: v for k, v in res.items() if k != 'reuse'}, indent=1, ensure_ascii=False, default=str))
             print('Gate 1 sent to Telegram.' if res.get('sent') else 'dry run: nothing sent, nothing generated.')
             return 0
+        if a.action == 'upload':
+            import episode_publish as EPB
+            res = EPB.upload_private(conn, plan, script)
+            print(json.dumps({l: {k: r.get(k) for k in ('video_id', 'link', 'privacy', 'private_ok', 'channel_ok', 'processing')}
+                              for l, r in res.items()}, indent=1, ensure_ascii=False, default=str))
+            return 0
         if a.action == 'revise':
             spec = json.loads((EE.EPISODES_DIR / a.code / 'revisions' / f'{a.revision}.json').read_text(encoding='utf-8'))
             summary = EE.revise(conn, plan, script, spec)
@@ -608,7 +614,7 @@ def main(argv=None) -> int:
     s.add_argument('--job', type=int)
     sub.add_parser('sync-vps')
     ep = sub.add_parser('episode', help='generic episode engine: gate1 <CODE> [--send] | run <CODE>')
-    ep.add_argument('action', choices=['gate1', 'run', 'revise'])
+    ep.add_argument('action', choices=['gate1', 'run', 'revise', 'upload'])
     ep.add_argument('code')
     ep.add_argument('--send', action='store_true', help='gate1: open Gate 1 and send it to Telegram')
     ep.add_argument('--revision', default='rev2', help='revise: revision spec in episodes/<CODE>/revisions/')
