@@ -76,7 +76,7 @@ DEFAULTS = {
     'GOOGLE_TTS_PREVIEW_VOICE_EN': 'en-US-Chirp3-HD-Orus',
     'GOOGLE_TTS_PREVIEW_VOICE_ID': 'id-ID-Chirp3-HD-Charon',
     'ELEVENLABS_MODEL': 'eleven_multilingual_v2',
-    'TTS_PROVIDER': 'elevenlabs',          # owner decision 2026-12-31: ElevenLabs Sawyer (EN) + Ahmad (ID)
+    'TTS_PROVIDER': 'google',              # owner decision 2027-01-01: Google Chirp 3 HD default (EN Orus, ID Charon); ElevenLabs optional premium, off for EP003
     # Prices (USD). Higgsfield from docs.higgsfield.ai (2026-12-30); TTS prices are
     # conservative until checked against the bills.
     'GOOGLE_TTS_USD_PER_1M_CHARS': '30',            # Chirp 3 HD list price
@@ -84,7 +84,7 @@ DEFAULTS = {
     'HIGGSFIELD_IMAGE_MODEL': 'meta/muse-image-2.0/text-to-image',
     'HIGGSFIELD_VIDEO_MODEL': 'meta/muse-video-2.0/text-to-video',
     'HIGGSFIELD_IMAGE_USD': '0.01',
-    'HIGGSFIELD_VIDEO_USD_PER_SEC': '0.08',
+    'HIGGSFIELD_VIDEO_USD_PER_SEC': '0.04',   # recorded account charge: Rp3,300 per 5 s clip (EP001/EP002 usage), i.e. $0.20 per 5 s; discount already included
     'PILOT_IMAGES': '4',
     'PILOT_ANIMATIONS': '2',
     'ANIMATION_SECONDS': '5',

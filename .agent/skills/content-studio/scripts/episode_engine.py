@@ -132,14 +132,21 @@ def estimate(conn, plan: dict, script: dict, reuse: list[dict]) -> list[dict]:
     rate = config.get_float('USD_IDR_RATE')
     img_usd = providers.higgsfield_estimate(config.get('HIGGSFIELD_IMAGE_MODEL'), {'prompt': 'x', 'resolution': '2k', 'aspect_ratio': '9:16'}) or 0.01
     vid_usd = providers.higgsfield_estimate(config.get('HIGGSFIELD_VIDEO_MODEL'), {'prompt': 'x', 'duration': 5, 'resolution': '720p', 'aspect_ratio': '9:16'}) or 0.4
-    credits = sum(len(p) for lang in LANGS for p in script['languages'][lang]['narration'])
+    provider = plan.get('tts', {}).get('provider', 'elevenlabs')
+    chars = sum(len(p) for lang in LANGS for p in script['languages'][lang]['narration'])
+    if provider == 'google':
+        # Chirp 3 HD: $30 per million characters; 0 to 1 million characters free per month (official page)
+        narr_usd = chars * config.get_float('GOOGLE_TTS_USD_PER_1M_CHARS') / 1e6
+        narr_label = f'Google Chirp 3 HD narration, all paragraphs EN + ID ({chars} chars; free monthly tier applies)'
+    else:
+        narr_usd = chars * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000
+        narr_label = f'ElevenLabs narration, all paragraphs EN + ID ({chars} credits)'
     new_img = sum(1 for r in reuse if not r['reuse'])
     reused = sum(1 for r in reuse if r['reuse'])
     anim = sum(1 for b in plan['beats'] if b['type'] == 'animation')
     thumbs = len(plan['thumbnails']['concepts']) if plan['budget'].get('include_thumbnails') else 0   # one image per concept, shared by both languages
     items = [
-        {'item': f'ElevenLabs narration, all paragraphs EN + ID ({credits} credits)',
-         'usd': credits * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000},
+        {'item': narr_label, 'usd': narr_usd},
         {'item': f'Higgsfield new visuals x{new_img} (library reuse at >= 80: {reused})', 'usd': new_img * img_usd},
         {'item': f'Higgsfield animations x{anim} (storytelling-critical motion only)', 'usd': anim * vid_usd},
         {'item': f'Thumbnail concepts x{thumbs} (included; composed locally)', 'usd': thumbs * img_usd},
@@ -215,11 +222,15 @@ def generate(conn, plan: dict, script: dict, job_id: int, *, client=None, out=pr
             visuals[b['beat']] = P.higgsfield_asset(conn, job_id, b, assets, client=client)
         out(f'  visual beat {b["beat"]}: {b["type"]} ready')
     parts = {}
+    tts = plan.get('tts', {})
+    provider = tts.get('provider', 'elevenlabs')
+    if provider == 'elevenlabs' and not tts.get('elevenlabs_enabled', True):
+        raise EngineError('ElevenLabs is disabled for this episode in its plan')
     for lang in LANGS:
         paras = script['languages'][lang]['narration']
-        voice_key = plan['voices'][lang]
-        parts[lang] = [P.tts_asset(conn, job_id, voice_key, lang, 'elevenlabs', paras, i, audio, client=client)
-                       for i in range(len(paras))]
+        voice_key = (tts.get('voice_keys') or plan['voices'])[lang]
+        parts[lang] = [P.tts_asset(conn, job_id, voice_key, lang, 'google' if provider == 'google' else 'elevenlabs',
+                                   paras, i, audio, client=client) for i in range(len(paras))]
         out(f'  narration {LANG_TAG[lang]}: {len(parts[lang])} paragraphs ready')
     thumbs = {}
     if plan['budget'].get('include_thumbnails'):

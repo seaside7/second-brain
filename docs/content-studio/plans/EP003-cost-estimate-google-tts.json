@@ -1,0 +1,24 @@
+{
+ "chars": 26003,
+ "google_usd": 0.78,
+ "google_gross_idr": 12871,
+ "previous_option_b_total": 237615,
+ "previous_check": 237615,
+ "revised": {
+  "narration_google_gross": 12871,
+  "narration_net_after_free_tier": 0.0,
+  "images": 9240.0,
+  "animations": 49500.0,
+  "thumbnails": 660.0,
+  "subtotal_net": 59400.0,
+  "retake_reserve": 3630.0,
+  "total_with_reserve": 63030.0
+ },
+ "saving_excl_reserve_idr": 178215.0,
+ "saving_excl_reserve_pct": 75.0,
+ "saving_incl_reserve_idr": 174585.0,
+ "saving_incl_reserve_pct": 73.5,
+ "avg_per_finished_video_excl_reserve": 7425,
+ "avg_per_finished_video_incl_reserve": 7879,
+ "recommended_cap_idr": 80000
+}

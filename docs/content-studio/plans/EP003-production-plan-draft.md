@@ -133,3 +133,34 @@ Gaps (and proposed fixes):
 2. Choose Option A or B, and the budget (recommended Rp260,000).
 3. Approve the engine changes in section 7 before paid production (no paid calls are needed to build them).
 4. Gate 1 is not approved by this plan.
+
+
+## 9. Revision (2027-01-01): Google Chirp 3 HD narration, Option B recalculated
+
+Decisions applied: Google Cloud Chirp 3 HD is the default narration provider (English Orus, Indonesian Charon). ElevenLabs stays available as an optional premium provider but is disabled for EP003. Option B (cinematic) is kept at full quality: 56 new images, 15 paid animations, 2 long-form and 6 Shorts, shared visuals across languages.
+
+Verification:
+- Voices: `en-US-Chirp3-HD-Orus` and `id-ID-Chirp3-HD-Charon` are in config (GOOGLE_TTS_PREVIEW_VOICE_EN / _ID). The Google service account and FFmpeg were checked by `studio.py readiness`.
+- Google price (official pricing page, verified): Chirp 3 HD is US$30 per 1 million characters, with 0 to 1 million characters free per month.
+- Remaining free quota: the PC's records show 911 characters used by earlier preview calls. Google's billing console is the authority for the current month's remaining quota, which I cannot query from here. EP003 needs about 26,003 characters, far below the 1,000,000 free per month.
+- Higgsfield discount: the recorded account charges already include the discount. One image costs Rp165 (27 images recorded). One 5-second animation costs Rp3,300 (7 recorded). EP001's recorded Higgsfield total of Rp7,260 equals 4 x Rp165 + 2 x Rp3,300, which confirms it. Applying 50% again would double-count, so it is not applied. Our earlier estimates used Rp6,600 per animation, which was an overstatement relative to the recorded price. The list price is not on record, so the 50% figure is taken from the account, not from a price list.
+
+| Item | Previous Option B (ElevenLabs, estimate rates) | Revised Option B (Google + recorded account prices) |
+|---|---|---|
+| Narration | Rp128,715 (ElevenLabs, 26,003 credits) | Rp12,871 gross, Rp0 net (within the free 1M characters per month) |
+| New images (56) | Rp9,240 (Rp165 each, unchanged) | Rp9,240 (Rp165 each, recorded) |
+| Paid animations (15) | Rp99,000 (Rp6,600 each, estimate) | Rp49,500 (Rp3,300 each, recorded) |
+| Thumbnails (4) | Rp660 | Rp660 |
+| **Production total** | **Rp237,615** | **Rp59,400** |
+| Retake contingency (2 images + 1 animation) | none in plan | Rp3,630 (reserve only; separate approval if used) |
+| **Total with contingency** | Rp237,615 | **Rp63,030** |
+| Recommended budget cap | Rp260,000 | **Rp80,000** (about 27% headroom over the total with contingency) |
+
+Savings: Rp178,215 (75.0%) on the production total; Rp174,585 (73.5%) including the contingency.
+Average cost per finished video (8 videos): Rp7,425 excluding contingency; Rp7,879 including it.
+
+Verified prices: Google Chirp 3 HD ($30 per 1M characters, free 0 to 1M per month) and the recorded Higgsfield account charges (Rp165 image, Rp3,300 per 5-second animation). Estimated: the Google quota remaining this month, and the ElevenLabs figure used only for comparison.
+
+Engine readiness for this change: the default provider is Google in configuration. The engine takes the provider and voice keys from each plan, and refuses ElevenLabs when a plan disables it. The per-unit estimate uses the Google rate. Still open from section 7: the 16:9 format, cross-format reuse, shot-level timing, per-shot Higgsfield models and the semantic QA.
+
+Approval: this revision changes no scripts and approves nothing. Gate 1 is not approved. Production waits for your explicit approval.

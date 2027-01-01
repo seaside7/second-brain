@@ -63,5 +63,6 @@
  "incremental_per_short_idr": {
   "A": 9069,
   "B": 15834
- }
+ },
+ "_superseded_by": "EP003-cost-estimate-google-tts.json (2027-01-01)"
 }
