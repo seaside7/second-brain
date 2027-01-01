@@ -528,6 +528,15 @@ def _render_language(d: Path, plan: dict, script: dict, lang: str, gen: dict, *,
             'title': plan['title'][lang], 'duration_s': q['duration_s']}
 
 
+def short_cover(video: Path, headline: str, out: Path) -> None:
+    """Shorts cover (no paid call): the frame at 1 s of the rendered Short with the localised title as headline,
+    composed with the same thumbnail treatment as the long-form thumbnails."""
+    frame = out.with_name(out.stem + '_frame.png')
+    render.run(['-y', '-ss', '1', '-i', str(video), '-frames:v', '1', str(frame)], out.parent)
+    render.thumbnail_pro(frame, headline, out)
+    frame.unlink(missing_ok=True)
+
+
 def render_all(d: Path, plan: dict, script: dict, gen: dict) -> dict:
     code = plan['episode']
     music = d / 'assets' / f'{code.lower()}_music_bed.wav'
@@ -541,6 +550,12 @@ def render_all(d: Path, plan: dict, script: dict, gen: dict) -> dict:
             for lang in LANGS:
                 out = d / 'final' / f'{code}_{LANG_TAG[lang]}_thumbnail_{k}.jpg'
                 render.thumbnail_pro(img, plan['thumbnails']['concepts'][k]['text'][lang], out)
+    if not plan.get('thumbnails', {}).get('concepts') and plan.get('format', {}).get('aspect') == '9:16':
+        # Shorts have no generated thumbnail: a localised cover per language from the rendered Short (no paid call)
+        with render.frame('9:16'):
+            for lang in LANGS:
+                short_cover(Path(results[lang]['final']), plan['title'][lang],
+                            d / 'final' / f'{code}_{LANG_TAG[lang]}_cover.jpg')
     return results
 
 
