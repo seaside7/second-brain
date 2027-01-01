@@ -23,9 +23,9 @@
     }
   },
   "budget": {
-    "job_cap_idr": 6330,
+    "job_cap_idr": 8910,
     "series_cap_idr": 80000,
-    "retake_reserve_idr": 3630,
+    "retake_reserve_idr": 7260,
     "include_thumbnails": false,
     "retake_reserve": false
   },

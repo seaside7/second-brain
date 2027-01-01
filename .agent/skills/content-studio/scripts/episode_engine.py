@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import artifacts
@@ -177,18 +178,32 @@ def judge_estimate_usd() -> float:
     return max(llm.estimate_usd(model, 'x' * 1600, JUDGE_SYSTEM, 300), 0.01)
 
 
+def google_chars_used_this_month(conn) -> int:
+    """Google Chirp characters already recorded this UTC calendar month (counts against the free tier)."""
+    start = datetime.now(timezone.utc).strftime('%Y-%m-01')
+    total = 0
+    for (units_json,) in conn.execute("SELECT units_json FROM usage_event WHERE provider='google-tts' AND created_at >= ?",
+                                      (start,)):
+        total += int(json.loads(units_json or '{}').get('characters', 0))
+    return total
+
+
 def estimate(conn, plan: dict, script: dict, reuse: list[dict]) -> list[dict]:
     """Worst-case estimate: every image shot generated new (reuse may only lower it), judge calls for planned
-    reuses, narration at gross Google rates (the free monthly tier is not assumed), thumbnails, local rendering."""
+    reuses, narration at Google list rates above the free monthly tier, thumbnails, local rendering."""
     rate = config.get_float('USD_IDR_RATE')
-    img_usd = config.get_float('HIGGSFIELD_IMAGE_USD')                       # recorded account charge (includes discount)
+    img_usd = config.get_float('HIGGSFIELD_IMAGE_USD')                       # live Higgsfield quote, 2027-01-01 (no discount)
     vid_usd = config.get_int('ANIMATION_SECONDS') * config.get_float('HIGGSFIELD_VIDEO_USD_PER_SEC')
     provider = plan.get('tts', {}).get('provider', 'elevenlabs')
     chars = sum(len(p) for lang in LANGS for p in script['languages'][lang]['narration'])
     if provider == 'google':
-        # Chirp 3 HD: $30 per million characters; the free monthly tier is not counted (worst case)
-        narr_usd = chars * config.get_float('GOOGLE_TTS_USD_PER_1M_CHARS') / 1e6
-        narr_label = f'Google Chirp 3 HD narration, all paragraphs EN + ID ({chars} chars, gross)'
+        # Chirp 3 HD: $30 per million characters after the free monthly tier (1M chars per calendar month)
+        free = config.get_int('GOOGLE_TTS_FREE_CHARS_MONTH')
+        used = google_chars_used_this_month(conn)
+        billable = max(0, used + chars - free)
+        narr_usd = billable * config.get_float('GOOGLE_TTS_USD_PER_1M_CHARS') / 1e6
+        narr_label = (f'Google Chirp 3 HD narration EN + ID ({chars} chars; free tier {free:,}/month, '
+                      f'{used:,} already used this month; billable {billable:,})')
     else:
         narr_usd = chars * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000
         narr_label = f'ElevenLabs narration, all paragraphs EN + ID ({chars} credits)'

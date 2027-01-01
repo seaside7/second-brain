@@ -83,8 +83,13 @@ DEFAULTS = {
     'ELEVENLABS_USD_PER_1K_CREDITS': '0.30',        # conservative; 1 credit per character (multilingual v2)
     'HIGGSFIELD_IMAGE_MODEL': 'meta/muse-image-2.0/text-to-image',
     'HIGGSFIELD_VIDEO_MODEL': 'meta/muse-video-2.0/text-to-video',
-    'HIGGSFIELD_IMAGE_USD': '0.01',
-    'HIGGSFIELD_VIDEO_USD_PER_SEC': '0.04',   # recorded account charge: Rp3,300 per 5 s clip (EP001/EP002 usage), i.e. $0.20 per 5 s; discount already included
+    # Higgsfield rates as observed on the live Higgsfield analytics dashboard on 2027-01-01 (no 50% discount).
+    # Muse Image 2.0: $0.02 per image (Rp330). Muse Video 2.0: $0.40 per 5 s animation (Rp6,600).
+    # Earlier EP001/EP002 rows were recorded at the discounted $0.20 per 5 s; they are kept as recorded.
+    'HIGGSFIELD_IMAGE_USD': '0.02',
+    'HIGGSFIELD_VIDEO_USD_PER_SEC': '0.08',
+    # Google Chirp 3 HD: first 1,000,000 characters per calendar month are free (Rp0 inside the free tier).
+    'GOOGLE_TTS_FREE_CHARS_MONTH': '1000000',
     'PILOT_IMAGES': '4',
     'PILOT_ANIMATIONS': '2',
     'ANIMATION_SECONDS': '5',

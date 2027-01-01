@@ -62,3 +62,12 @@ Expected planned-reuse case: 33 stills instead of 40, and 7 judge calls. At the 
 1. Approve EP003-LF in Telegram. Approval only moves the job to GENERATING_ASSETS. Generation starts when the unit is run: `python .agent/skills/content-studio/scripts/studio.py episode run EP003-LF`. That generates, renders both languages and sends Gate 2 previews. Shorts cannot reuse long-form visuals until these exist.
 2. Approve and run EP003-S01, S02 and S03 in any order after that, each generating within its own cap.
 3. Nothing is uploaded or published. Any upload needs a separate explicit approval.
+
+## 2027-01-01 pricing correction (supersedes the rates above)
+
+- Higgsfield rates now observed on the live dashboard with no 50% discount: Muse Image 2.0 $0.02 per image (Rp330); Muse Video 2.0 $0.40 per 5 s animation (Rp6,600). The Rp165 and Rp3,300 figures above are historical (EP001/EP002) and are not used for EP003.
+- Google Chirp 3 HD: Rp0 inside the first 1,000,000 characters per calendar month. The estimate counts characters already recorded this month.
+- Paid animations: 8 in total, including the two already generated (EP003-LF lf01, lf10). Planned: lf22, lf25, lf26, and one in each Short (S01, S02, S03 sh1). The plan had 7 before lf25 was added.
+- Worst case (engine, nothing sent beyond Gate 1 cards): EP003-LF Rp40,260; S01 Rp9,075; S02 Rp8,910; S03 Rp8,910. Total Rp67,155, plus retake reserve Rp7,260 = Rp74,415 of the Rp80,000 hard cap.
+- Spent before the correction: Rp19,470 (LF, 19 stills and 2 animations), included in the LF figure above.
+- Per-unit job caps are set to these totals. Gate 1 cards were re-sent; production resumes only after approval.

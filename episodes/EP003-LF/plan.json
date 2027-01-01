@@ -23,9 +23,9 @@
     }
   },
   "budget": {
-    "job_cap_idr": 24830,
+    "job_cap_idr": 40260,
     "series_cap_idr": 80000,
-    "retake_reserve_idr": 3630,
+    "retake_reserve_idr": 7260,
     "include_thumbnails": true,
     "retake_reserve": false
   },
@@ -677,11 +677,12 @@
         77,
         78
       ],
-      "type": "image",
+      "type": "animation",
       "subject": "gears turning in a dark workshop without electricity",
       "action": "mechanical calculation with no computers or factories",
       "prompt": "Bronze gears turning in a dark workshop by candlelight, no electricity, no screens, no people.",
       "motion": "push-in",
+      "motion_reason": "storytelling-critical: gears turning without electricity sets up the closing hero motion",
       "label": {
         "en": "Illustration",
         "id": "Ilustrasi"
