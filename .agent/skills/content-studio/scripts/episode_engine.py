@@ -313,6 +313,11 @@ def gate1(conn, plan: dict, script: dict, *, send: bool, series_note: str | None
     if total > cap:
         raise EngineError(f'estimate Rp{total:,} is above the cap Rp{cap:,}: not sent')
     st = conn.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
+    if st == 'GENERATING_ASSETS':
+        # a revised estimate after production was approved needs fresh cost approval (state machine re-approval path)
+        for nxt in ('NEEDS_REAPPROVAL', 'IMPORTED', 'STORYBOARDED'):
+            sm.transition(conn, job_id, nxt, reason='revised cost estimate: re-approval before more paid calls')
+        st = 'STORYBOARDED'
     if st == 'IMPORTED':
         sm.transition(conn, job_id, 'STORYBOARDED', reason='storyboard and estimate ready')
     if st in ('IMPORTED', 'STORYBOARDED'):
