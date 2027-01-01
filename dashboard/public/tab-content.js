@@ -17,6 +17,8 @@ window.Tabs.content = (() => {
   const esc = s => U.esc(String(s == null ? '' : s));
   const rp = n => 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   const num = n => (Number(n) || 0).toLocaleString('id-ID');
+  const waiting = 'Awaiting YouTube Analytics';
+  const nv = (n) => (n == null ? waiting : num(n));
   const dur = s => { const t = Math.round(Number(s) || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   const hours = min => ((Number(min) || 0) / 60).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' h';
   const state = { data: null, open: null, detail: {}, err: null, view: 'costs',
@@ -225,13 +227,13 @@ window.Tabs.content = (() => {
     const kpi = (k, val) => `<div class="ct-kpi"><div class="k">${esc(k)}</div><div class="v">${val}</div></div>`;
     const has = Object.keys(t).length > 0;
     const kpis = has ? [
-      kpi('Views (Analytics)', num(t.views)),
-      kpi('Engaged views', t.engagedViews == null ? 'n/a' : num(t.engagedViews)),
-      kpi('Watch time', hours(t.estimatedMinutesWatched)),
-      kpi('Avg view duration', dur(t.averageViewDuration)),
-      kpi('Avg % viewed', t.averageViewPercentage == null ? 'n/a' : (Number(t.averageViewPercentage)).toFixed(1) + '%'),
-      kpi('Likes', num(t.likes)), kpi('Comments', num(t.comments)), kpi('Shares', num(t.shares)),
-      kpi('Subscribers gained', num(t.subscribersGained)), kpi('Subscribers lost', num(t.subscribersLost)),
+      kpi('Views (Analytics)', nv(t.views)),
+      kpi('Engaged views', nv(t.engagedViews)),
+      kpi('Watch time', t.estimatedMinutesWatched == null ? waiting : hours(t.estimatedMinutesWatched)),
+      kpi('Avg view duration', t.averageViewDuration == null ? waiting : dur(t.averageViewDuration)),
+      kpi('Avg % viewed', t.averageViewPercentage == null ? waiting : (Number(t.averageViewPercentage)).toFixed(1) + '%'),
+      kpi('Likes', nv(t.likes)), kpi('Comments', nv(t.comments)), kpi('Shares', nv(t.shares)),
+      kpi('Subscribers gained', nv(t.subscribersGained)), kpi('Subscribers lost', nv(t.subscribersLost)),
     ].join('') : '';
     const daily = v.daily.map(d => ({ l: d.day.slice(5), v: d.views || 0 }));
     const geo = table('Audience geography (top 10)', [{ h: 'Country', f: r => r.country }, { h: 'Views', f: r => num(r.views) },
@@ -286,10 +288,10 @@ window.Tabs.content = (() => {
     return `<div class="ct-card">
       <h3>${esc(c.name)} &middot; channel</h3>
       <div class="ct-kpis">
-        <div class="ct-kpi"><div class="k">Views, since first upload</div><div class="v">${num(t.views)}</div></div>
-        <div class="ct-kpi"><div class="k">Watch time, since first upload</div><div class="v">${hours(t.estimatedMinutesWatched)}</div></div>
-        <div class="ct-kpi"><div class="k">Subscribers gained</div><div class="v">${num(t.subscribersGained)}</div></div>
-        <div class="ct-kpi"><div class="k">Subscribers lost</div><div class="v">${num(t.subscribersLost)}</div></div>
+        <div class="ct-kpi"><div class="k">Views, since first upload</div><div class="v">${nv(t.views)}</div></div>
+        <div class="ct-kpi"><div class="k">Watch time, since first upload</div><div class="v">${t.estimatedMinutesWatched == null ? waiting : hours(t.estimatedMinutesWatched)}</div></div>
+        <div class="ct-kpi"><div class="k">Subscribers gained</div><div class="v">${nv(t.subscribersGained)}</div></div>
+        <div class="ct-kpi"><div class="k">Subscribers lost</div><div class="v">${nv(t.subscribersLost)}</div></div>
       </div>
       <div class="ct-grid2">
         <div class="ct-chart"><h4>Daily channel views, stored days</h4>${bars(daily, 'Daily channel views')}</div>
@@ -349,7 +351,7 @@ window.Tabs.content = (() => {
     return `<div class="ct-req">
       <div><div class="lbl">${esc(r.label)}${tag}</div><div class="sub">Target ${num(r.target)} | Remaining gap ${r.gap == null ? '-' : num(Math.round(r.gap))}
         | Source as of ${esc(String(r.as_of || '-').slice(0, 16).replace('T', ' '))}</div></div>
-      <div><div>${fmtN(r.current == null ? null : Math.round(r.current))} of ${num(r.target)} (${r.progress_pct == null ? '-' : r.progress_pct + '%'})</div>${bar}
+      <div><div>${r.current == null ? waiting : num(Math.round(r.current))} of ${num(r.target)} (${r.progress_pct == null ? '-' : r.progress_pct + '%'})</div>${bar}
         <div class="sub">${fc}. Last sync ${esc(String(r.last_sync || '-').slice(0, 16).replace('T', ' '))}</div></div>
     </div>`;
   }
@@ -444,7 +446,7 @@ window.Tabs.content = (() => {
     const hl = new Set((sc.highlight && sc.highlight.countries) || []);
     if (sc.status !== 'ok') {
       const why = sc.status === 'unavailable' ? 'Geography data is unavailable right now (the request was refused or failed). Nothing has been estimated.'
-        : sc.status === 'no_data' ? 'No country data yet for this period (too new, or no views in this window).'
+        : sc.status === 'no_data' ? `${waiting}. Country data appears after the reporting lag (about 2 days after publication).`
         : 'Not synced yet.';
       return `<div class="ct-note">${esc(why)} ${esc(sc.status_detail || '')}</div>`;
     }

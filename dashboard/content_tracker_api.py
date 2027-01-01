@@ -337,7 +337,8 @@ def analytics(conn, channel: str | None, episode: str | None, cost_conn=None) ->
         'videos': [_video_block(conn, v) for v in sel],
         'channels_detail': [_channel_block(conn, k, names.get(k, k)) for k in chan_keys if k in names],
         'ypp': _ypp(),
-        'retention_days': _env_number('YT_API_RETENTION_DAYS', 30),
+        'retention_days': _env_number('YT_API_RETENTION_DAYS', 400),      # same default as config.py
+        'raw_stats_days': _env_number('YT_STATS_RAW_DAYS', 30),
         'costs': costs,
         'freshness': _freshness(conn),
         'attribution': {
