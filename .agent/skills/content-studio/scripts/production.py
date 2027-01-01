@@ -297,7 +297,7 @@ def _asset(conn, key):
 def paid_asset(conn, job_id: int, *, kind: str, provider: str, model: str, params: dict, path: Path,
                est_idr: float, produce, units_of, free_chars: int = 0) -> Path:
     """Reuse a done asset with the same (provider, model, params); otherwise reserve, produce, settle.
-    free_chars > 0 (Google TTS only): reserve Rp0 when a verified free quota covers the characters; otherwise the
+    free_chars > 0 (Google TTS only): reserve Rp0 when the free quota (billing-confirmed, estimated from the ledger) covers the characters; otherwise the
     applicable paid rate is reserved as usual."""
     key = _h(provider, model, params)
     row = _asset(conn, key)
@@ -324,7 +324,7 @@ def paid_asset(conn, job_id: int, *, kind: str, provider: str, model: str, param
     path.write_bytes(data)
     units, usd = units_of(meta)
     if free_rid:
-        # covered by the verified free quota: actual cost Rp0, gross value kept in the usage record
+        # covered by the free quota: actual cost Rp0, gross value kept in the usage record
         idr = 0.0
         budget.record_usage(conn, provider=provider, model=model,
                             units={**units, 'gross_idr': round(budget.usd_to_idr(usd), 2), 'free_reservation': free_rid},

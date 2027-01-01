@@ -203,8 +203,8 @@ def estimate(conn, plan: dict, script: dict, reuse: list[dict]) -> list[dict]:
         covered = min(chars, FQ.available(conn))
         billable = chars - covered
         narr_usd = billable * config.get_float('GOOGLE_TTS_USD_PER_1M_CHARS') / 1e6
-        narr_label = (f'Google Chirp 3 HD narration EN + ID ({chars} chars; verified free characters {covered:,} '
-                      f'at Rp0; billable at list price {billable:,})')
+        narr_label = (f'Google Chirp 3 HD narration EN + ID ({chars} chars; estimated free characters {covered:,} from the local ledger '
+                      f'at Rp0, Google billing confirms Rp0 actual; billable at list price {billable:,})')
     else:
         narr_usd = chars * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000
         narr_label = f'ElevenLabs narration, all paragraphs EN + ID ({chars} credits)'

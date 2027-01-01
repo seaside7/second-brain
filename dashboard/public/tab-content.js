@@ -178,6 +178,17 @@ window.Tabs.content = (() => {
     </div>`;
   }
 
+  function googleBlock(g) {
+    g = g || {};
+    const verified = g.verified_actual_usd == null ? 'not checked this month' :
+      `$${esc(g.verified_actual_usd)} actual (Google Cloud Billing, SKU ${esc(g.sku)}, as of ${esc(g.verified_as_of)})`;
+    return `<div class="ct-card" style="margin:0 0 10px"><h4>Google TTS (Chirp 3 HD)</h4>
+        <div class="ct-row"><span class="lbl">Provider-verified actual</span><span>${verified}</span></div>
+        <div class="ct-row"><span class="lbl">Characters this month (local ledger)</span><span>${num(g.month_characters_ledger)}</span></div>
+        <div class="ct-row"><span class="lbl">Estimated free characters left (estimate)</span><span>${num(g.estimated_free_remaining_chars)}</span></div>
+        <div class="ct-note">${esc(g.basis || '')} Billing is re-checked by hand; free reservations stop if the check is older than 7 days.</div></div>`;
+  }
+
   function billingBlock(d) {
     const bl = d.billing || [];
     const byProv = {};
@@ -194,9 +205,7 @@ window.Tabs.content = (() => {
         ${b.balance_usd != null ? `<div class="ct-row"><span class="lbl">Prepaid balance (not an expense)</span><span>$${esc(b.balance_usd)}</span></div>` : ''}
         ${b.reported_usage_usd != null ? `<div class="ct-row"><span class="lbl">Reported usage value (not an invoice)</span><span>$${esc(b.reported_usage_usd)}</span></div>` : ''}
         <div class="ct-note">${esc(b.status)}. Verified figures come from the provider account; usage is priced at configured or quoted rates.</div></div>`;
-    }).join('') + `<div class="ct-card" style="margin:0 0 10px"><h4>Google TTS (Chirp 3 HD)</h4>
-        <div class="ct-row"><span class="lbl">Actual billed</span><span>Rp0 inside the 1M characters/month free tier</span></div>
-        <div class="ct-note">No Google Cloud billing has been imported yet. Gross usage is shown as a reference only.</div></div>`;
+    }).join('') + googleBlock(d.google_quota);
   }
 
   function costsHTML() {

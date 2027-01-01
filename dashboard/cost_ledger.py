@@ -237,7 +237,25 @@ def build(usage_rows, jobs, billing, pubs_by_series, live_privacy, caps, usd_idr
     month_cap = float(caps.get('MAX_MONTHLY_BUDGET_IDR', 0) or 0)
     snapshot = _snapshot_state(db_updated_at, now)
 
+    # Google TTS: provider-verified billing (Rp0 actual) kept apart from the local-ledger estimate of free characters.
+    g_month = 0
+    for r in usage_rows:
+        if r['provider'] == GOOGLE_PROVIDER and (r['created_at'] or '').startswith(month):
+            g_month += int(_units(r['units_json']).get('characters', 0) or 0)
+    month_start = now.astimezone(WIB).strftime('%Y-%m-01')
+    g_bill = [b for b in billing if b['provider'] == GOOGLE_PROVIDER and b['kind'] == 'invoice_usd'
+              and (b['as_of'] or '') >= month_start]
+    g_bill.sort(key=lambda b: b['as_of'])
+    google_quota = {
+        'sku': 'F977-2280-6F1B',
+        'verified_actual_usd': g_bill[-1]['amount_usd'] if g_bill else None,
+        'verified_as_of': g_bill[-1]['as_of'] if g_bill else None,
+        'month_characters_ledger': g_month,
+        'estimated_free_remaining_chars': max(0, FREE_TTS_CHARS_MONTH - g_month),
+        'basis': 'Remaining free characters are an ESTIMATE from the local character ledger, not provider-verified.',
+    }
     return {
+        'google_quota': google_quota,
         'series': out,
         'overview': {
             'production_estimated_idr': est_total,

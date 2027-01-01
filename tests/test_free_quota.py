@@ -31,9 +31,9 @@ class FreeQuota(unittest.TestCase):
                                      (tid, TS, TS)).lastrowid
         self.conn.commit()
 
-    def verify(self, chars, as_of='2027-01-15'):
+    def billing(self, amount, as_of='2027-01-15'):
         self.conn.execute("INSERT INTO provider_billing(provider, kind, amount_usd, as_of, source, note, created_at) "
-                          "VALUES ('google-tts','free_chars_remaining',?,?,'Google Cloud console','',?)", (chars, as_of, TS))
+                          "VALUES ('google-tts','invoice_usd',?,?,'Google Cloud Billing','',?)", (amount, as_of, TS))
         self.conn.commit()
 
     def use(self, chars, created=TS):
@@ -42,34 +42,46 @@ class FreeQuota(unittest.TestCase):
                           (self.job, json.dumps({'characters': chars}), created))
         self.conn.commit()
 
-    def test_nothing_is_free_without_a_verified_figure(self):
+    def test_no_free_quota_without_a_current_zero_billing_check(self):
         self.assertEqual(FQ.available(self.conn, NOW), 0)
         self.assertIsNone(FQ.reserve(self.conn, self.job, 100, NOW))
 
-    def test_verified_remaining_minus_usage_since_verification(self):
-        self.verify(1_000_000)
+    def test_nonzero_billing_stops_free_reservations(self):
+        self.billing(0.01)
+        self.assertEqual(FQ.available(self.conn, NOW), 0)
+
+    def test_stale_billing_check_stops_free_reservations(self):
+        self.billing(0.0, as_of='2027-01-01')              # more than 7 days before NOW
+        self.assertEqual(FQ.available(self.conn, NOW), 0)
+
+    def test_estimate_is_free_tier_minus_the_local_ledger_this_month(self):
+        self.billing(0.0)
         self.use(600_000)
         self.assertEqual(FQ.available(self.conn, NOW), 400_000)
+        s = FQ.summary(self.conn, NOW)
+        self.assertEqual(s['estimated_remaining_chars'], 400_000)
+        self.assertIn('not provider-verified', s['basis'])
 
     def test_concurrent_reservations_are_counted_across_jobs(self):
-        self.verify(1_000_000)
+        self.billing(0.0)
         r1 = FQ.reserve(self.conn, self.job, 300_000, NOW)
         self.assertIsNotNone(r1)
         self.assertEqual(FQ.available(self.conn, NOW), 700_000)
-        self.assertIsNone(FQ.reserve(self.conn, self.job, 800_000, NOW))   # would exceed the free quota
-        FQ.release(self.conn, r1)                                             # failed call frees its characters
+        self.assertIsNone(FQ.reserve(self.conn, self.job, 800_000, NOW))
+        FQ.release(self.conn, r1)
         self.assertEqual(FQ.available(self.conn, NOW), 1_000_000)
 
     def test_settled_reservation_is_not_counted_twice(self):
-        self.verify(1_000_000)
+        self.billing(0.0)
         r = FQ.reserve(self.conn, self.job, 300_000, NOW)
-        self.use(300_000)                                   # the usage row the call writes
+        self.use(300_000)
         FQ.settle(self.conn, r)
         self.assertEqual(FQ.available(self.conn, NOW), 700_000)
 
-    def test_verification_from_last_month_is_not_used(self):
-        self.verify(1_000_000, as_of='2026-12-31')
-        self.assertEqual(FQ.available(self.conn, NOW), 0)
+    def test_last_months_usage_does_not_count(self):
+        self.billing(0.0)
+        self.use(900_000, created='2026-12-31T10:00:00+00:00')
+        self.assertEqual(FQ.available(self.conn, NOW), 1_000_000)
 
 
 class PaidAssetPath(unittest.TestCase):
@@ -97,7 +109,7 @@ class PaidAssetPath(unittest.TestCase):
 
     def test_covered_call_reserves_zero_and_keeps_gross_value(self):
         self.conn.execute("INSERT INTO provider_billing(provider, kind, amount_usd, as_of, source, note, created_at) "
-                          "VALUES ('google-tts','free_chars_remaining',1000000,'2027-01-01','console','',?)", (TS,))
+                          "VALUES ('google-tts','invoice_usd',0,'2027-01-15','Google Cloud Billing','',?)", (TS,))
         self.conn.commit()
         self._call('x' * 2000)
         row = self.conn.execute("SELECT cost_idr, units_json FROM usage_event WHERE provider='google-tts'").fetchone()
@@ -115,7 +127,7 @@ class PaidAssetPath(unittest.TestCase):
 
     def test_failed_covered_call_releases_its_reservation(self):
         self.conn.execute("INSERT INTO provider_billing(provider, kind, amount_usd, as_of, source, note, created_at) "
-                          "VALUES ('google-tts','free_chars_remaining',1000000,'2027-01-01','console','',?)", (TS,))
+                          "VALUES ('google-tts','invoice_usd',0,'2027-01-15','Google Cloud Billing','',?)", (TS,))
         self.conn.commit()
         with self.assertRaises(RuntimeError):
             self._call('x' * 500, fail=True)
