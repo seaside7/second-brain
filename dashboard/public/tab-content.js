@@ -588,6 +588,7 @@ window.Tabs.content = (() => {
   async function load() {
     const root = document.getElementById('tab-content');
     if (!root) return;
+    if (new URLSearchParams(location.search).get('view') === 'analytics') state.view = 'analytics';
     state.err = null;
     render(root);
     try {
