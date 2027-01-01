@@ -653,10 +653,19 @@ def main(argv=None) -> int:
     b = sub.add_parser('bot')
     b.add_argument('--once', action='store_true')
     a = p.parse_args(argv)
-    return {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
-            'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot, 'analytics': cmd_analytics,
-            'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library,
-            'revise': cmd_revise, 'youtube': cmd_youtube, 'episode': cmd_episode}[a.cmd](a)
+    handlers = {'readiness': cmd_readiness, 'run-episode': cmd_run_episode, 'status': cmd_status, 'bot': cmd_bot,
+                'sync-vps': cmd_sync_vps, 'pilot': cmd_pilot, 'analytics': cmd_analytics,
+                'rerender': cmd_rerender, 'produce': cmd_produce, 'library': cmd_library,
+                'revise': cmd_revise, 'youtube': cmd_youtube, 'episode': cmd_episode}
+    rc = handlers[a.cmd](a)
+    if a.cmd in ('run-episode', 'bot', 'produce', 'revise', 'episode', 'pilot', 'rerender'):
+        # automatic, throttled snapshot push to the VPS; a failure is recorded and retried, never changes rc
+        try:
+            import sync_due
+            print('vps sync:', sync_due.flush(a.cmd, push=cmd_sync_vps))
+        except Exception as e:  # noqa: BLE001
+            print('vps sync: skipped:', type(e).__name__)
+    return rc
 
 
 if __name__ == '__main__':

@@ -327,6 +327,17 @@ CREATE TABLE IF NOT EXISTS yt_sync_run (
     status      TEXT NOT NULL,           -- ok / partial / failed / auth_revoked
     detail      TEXT
 );
+CREATE TABLE IF NOT EXISTS provider_billing (   -- verified provider account figures (owner-entered or CSV); never derived from usage
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider    TEXT NOT NULL,           -- higgsfield / google-tts / elevenlabs
+    kind        TEXT NOT NULL,           -- gross_usage_usd / discount_usd / net_usage_usd / balance_usd / top_up_usd / reported_usage_usd / invoice_usd
+    amount_usd  REAL NOT NULL,
+    as_of       TEXT NOT NULL,           -- date the figure was read from the provider
+    source      TEXT NOT NULL,           -- where the figure came from
+    note        TEXT,
+    created_at  TEXT NOT NULL,
+    UNIQUE (provider, kind, as_of)
+);
 """
 
 

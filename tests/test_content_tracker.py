@@ -59,13 +59,15 @@ class TestContentTracker(unittest.TestCase):
     def test_summary_groups_costs_per_episode(self):
         status, d = self.get('/api/content-tracker/summary')
         self.assertEqual(status, 200)
-        eps = {e['episode']: e for e in d['episodes']}
-        self.assertEqual(eps['EP001']['total_idr'], 2360)
-        self.assertEqual(eps['EP001']['estimate_idr'], 660)
-        self.assertEqual(eps['EP001']['by_phase']['Research (parked)'], 500)
-        self.assertEqual(eps['EP001']['by_provider']['ElevenLabs'], 1200)
-        self.assertEqual(eps['EP002']['total_idr'], 40)
-        self.assertEqual(d['spent_month_idr'], 2400)
+        eps = {e['series']: e for e in d['series']}
+        # research (parked) is excluded from production totals and kept as an audit figure
+        self.assertEqual(eps['EP001']['production_estimated_idr'], 1860)
+        self.assertEqual(eps['EP001']['research_excluded_idr'], 500)
+        self.assertEqual(eps['EP001']['by_provider'][0]['label'], 'ElevenLabs')
+        self.assertEqual(eps['EP001']['by_provider'][0]['idr'], 1200)
+        self.assertEqual(eps['EP002']['production_estimated_idr'], 40)
+        self.assertEqual(d['overview']['research_excluded_idr'], 500)
+        self.assertEqual(d['spent_month_idr'], 1900)
 
     def test_episode_detail_by_stage_and_model(self):
         status, d = self.get('/api/content-tracker/episode?code=EP001')

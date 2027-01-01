@@ -102,82 +102,140 @@ window.Tabs.content = (() => {
     return `<div class="ct-tile"><div class="k">${esc(k)}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}${bar}</div>`;
   }
 
-  function rows(obj) {
-    const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
-    if (!entries.length) return '<div class="ct-note">No costs yet.</div>';
-    return entries.map(([k, v]) => `<div class="ct-row"><span class="lbl">${esc(k)}</span><span>${rp(v)}</span></div>`).join('');
+  /* ── Costs (revamp 2027-01-01): business view, categories kept apart ─────── */
+  const pct = p => (p == null ? '' : Math.round(p) + '%');
+  const wibStamp = s => (s ? String(s) : 'unknown');
+
+  function hbars(list, total) {
+    if (!list || !list.length) return '<div class="ct-note">No usage recorded yet.</div>';
+    const max = Math.max(1, ...list.map(x => x.idr));
+    return list.map(x => `<div class="ct-row" style="display:grid;grid-template-columns:170px 1fr 110px;gap:10px;align-items:center">
+        <span class="lbl">${esc(x.label)}</span>
+        <div class="ct-bar" role="img" aria-label="${esc(x.label)} ${rp(x.idr)}" style="margin:0"><span style="width:${Math.max(2, x.idr / max * 100)}%"></span></div>
+        <span style="text-align:right">${rp(x.idr)}${total ? ` <span class="ct-note">${pct(x.idr / total * 100)}</span>` : ''}</span></div>`).join('');
   }
 
-  function stageTable(list) {
-    if (!list || !list.length) return '';
-    const units = u => Object.entries(u || {}).map(([k, v]) => `${num(v)} ${k}`).join(', ');
-    return `<div class="ct-tbl"><h4>By stage and model</h4><table>
-      <thead><tr><th>Stage</th><th>Model</th><th>Provider</th><th>Calls</th><th>In tokens</th><th>Out tokens</th><th>Searches</th><th>Other units</th><th>Cost</th></tr></thead>
-      <tbody>${list.map(s => `<tr><td>${esc(s.stage)}<span class="ct-chip">${esc(s.phase)}</span></td><td>${esc(s.model)}</td><td>${esc(s.provider)}</td>
-        <td>${num(s.calls)}</td><td>${num(s.input_tokens)}</td><td>${num(s.output_tokens)}</td><td>${num(s.web_searches)}</td>
-        <td>${esc(units(s.units))}</td><td>${rp(s.cost_idr)}${s.estimated_calls ? ' <span class="ct-chip" title="Some calls had no usage report; cost is the estimate">est.</span>' : ''}</td></tr>`).join('')}</tbody>
-    </table></div>`;
+  function budgetCell(s) {
+    if (s.approved_budget_idr == null) return '<span class="ct-note">not approved</span>';
+    return `${rp(s.approved_budget_idr)}${s.budget_incomplete ? ' <span class="ct-chip" title="Some units have no approved job yet">partial</span>' : ''}`;
   }
 
-  function pubs(list) {
-    if (!list || !list.length) return '';
-    return `<div class="ct-tbl"><h4>Uploads (YouTube)</h4><table>
-      <thead><tr><th>Lang</th><th>Channel</th><th>Video</th><th>Privacy</th><th>State</th><th>Thumbnail</th><th>Captions</th></tr></thead>
-      <tbody>${list.map(p => `<tr><td>${esc(String(p.language || '').toUpperCase())}</td><td>${esc(p.channel || p.channel_key)}</td>
-        <td>${p.link ? `<a href="${esc(p.studio)}" target="_blank" rel="noopener">${esc(p.video_id)}</a>` : '-'}</td>
-        <td>${esc(p.privacy || '-')}</td><td>${esc(p.state)}</td><td>${esc(String(p.thumbnail_state || '-').slice(0, 40))}</td>
-        <td>${esc(String(p.captions_state || '-').slice(0, 30))}</td></tr>`).join('')}</tbody></table></div>`;
+  function pubCell(s) {
+    if (!s.publications || !s.publications.length) return '<span class="ct-note">not uploaded</span>';
+    return s.publications.map(p => {
+      const live = p.privacy_live ? `${esc(p.privacy_live)}${p.privacy_live_stale ? ' <span class="ct-chip warn">stale</span>' : ''}` :
+        `<span class="ct-note">${esc(p.privacy || p.state || 'unknown')} (not checked)</span>`;
+      return `<div>${esc(String(p.language || '').toUpperCase())}: ${live}</div>`;
+    }).join('');
   }
 
-  function episodeCard(ep, caps) {
-    const open = state.open === ep.episode;
-    const d = open ? (state.detail[ep.episode] || ep) : ep;
-    const cap = caps.MAX_JOB_COST_IDR || 0;
-    const jobs = ep.jobs || [];
-    const states = [...new Set(jobs.map(j => j.state))].join(', ');
-    const id = `ct-ep-${esc(ep.episode)}`;
-    return `<div class="ct-ep ${open ? 'open' : ''}">
-      <button type="button" data-ep="${esc(ep.episode)}" aria-expanded="${open}" aria-controls="${id}">
-        <span class="chev" aria-hidden="true">&#9656;</span>
-        <span class="code">${esc(ep.episode)}</span>
-        <span class="meta">${jobs.length} job${jobs.length === 1 ? '' : 's'}${states ? ' &middot; ' + esc(states) : ''}${ep.last ? ' &middot; last cost ' + esc(String(ep.last).slice(0, 10)) : ''}</span>
-        <span class="tot">${rp(ep.total_idr)}</span>
-      </button>
-      ${open ? `<div class="ct-body" id="${id}">
-        <div><h4>Totals</h4>
-          <div class="ct-row"><span>Total</span><span>${rp(d.total_idr)}</span></div>
-          <div class="ct-row"><span>Actual (provider usage)</span><span>${rp(d.actual_idr)}</span></div>
-          <div class="ct-row"><span>Estimated (no usage report)</span><span>${rp(d.estimate_idr)}</span></div>
-          <div class="ct-row"><span>Paid calls</span><span>${num(d.calls)}</span></div>
-          ${cap ? `<div class="ct-row"><span>Per-episode production cap</span><span>${rp(cap)}</span></div>` : ''}
-          ${(d.jobs || []).length ? `<h4 style="margin-top:12px">Jobs</h4>${d.jobs.map(j => `<div class="ct-row"><span class="lbl">#${esc(j.id)} ${esc(j.state)}</span><span>${j.cost_idr != null ? rp(j.cost_idr) : ''}</span></div>`).join('')}` : ''}
-        </div>
-        ${pubs(d.publications)}
-        <div><h4>By phase</h4>${rows(d.by_phase)}</div>
-        <div><h4>By provider</h4>${rows(d.by_provider)}</div>
-        ${stageTable(d.by_stage_model)}
-      </div>` : ''}
+  function revenueCell() {
+    return '<span class="ct-note">not recorded</span>';
+  }
+
+  function seriesRow(s) {
+    const open = state.open === s.series;
+    const title = s.title ? `<div class="ct-note">${esc(s.title)}</div>` : '';
+    const units = (s.units || []).length > 1 ? `<div class="ct-note">${esc(s.units.join(', '))}</div>` : '';
+    return `<tr class="ct-ep-row" style="cursor:pointer" data-ep="${esc(s.series)}" aria-expanded="${open}">
+      <td><strong>${esc(s.series)}</strong>${title}${units}</td>
+      <td>${num(s.videos_finished)} / ${num(s.videos_total)}</td>
+      <td>${rp(s.production_estimated_idr)}<div class="ct-note">estimated from usage</div></td>
+      <td><span class="ct-note">not verified per episode</span></td>
+      <td>${budgetCell(s)}</td>
+      <td>${s.remaining_budget_idr == null ? '<span class="ct-note">-</span>' : rp(s.remaining_budget_idr) + (s.budget_used_pct != null ? `<div class="ct-note">${pct(s.budget_used_pct)} used</div>` : '')}</td>
+      <td>${esc(s.status)}${s.budget_incomplete ? ' <span class="ct-chip" title="Some units have no approved job yet">partial</span>' : ''}</td>
+      <td>${pubCell(s)}</td></tr>
+      ${open ? `<tr><td colspan="8">${seriesDetail(s)}</td></tr>` : ''}`;
+  }
+
+  function seriesDetail(s) {
+    const total = s.production_estimated_idr || 0;
+    const tech = `
+      <details class="ct-tech" style="margin-top:12px"><summary>Technical details</summary>
+        <div class="ct-note">Job IDs, unit states, caps and free-quota counts. Raw API calls, tokens, models and retry records are in the server logs.</div>
+        <table><thead><tr><th>Unit</th><th>Job</th><th>State</th><th>Job cap</th><th>Production estimate</th></tr></thead>
+        <tbody>${(s.jobs || []).map(j => `<tr><td>${esc(j.unit)}</td><td>#${esc(j.id)}</td><td>${esc(j.state)}</td><td>${rp(j.budget_cap_idr)}</td>
+          <td>${rp((s.units_detail || []).find(u => u.unit === j.unit)?.production_estimated_idr || 0)}</td></tr>`).join('')}</tbody></table>
+        <div class="ct-row"><span class="lbl">Free-quota characters used (Google TTS)</span><span>${num(s.free_quota_chars)} chars, gross value ${rp(s.free_quota_gross_idr)} (actual Rp0)</span></div>
+        <div class="ct-row"><span class="lbl">Research costs (parked, audit only, excluded)</span><span>${rp(s.research_excluded_idr)}</span></div>
+      </details>`;
+    return `<div style="padding:8px 4px">
+      <div class="ct-head" style="margin-bottom:10px">
+        ${tile('Production cost', rp(total), `estimated, ${s.videos_total} videos across ${(s.units || []).length} unit(s)`, s.budget_used_pct)}
+        ${tile('Approved budget', s.approved_budget_idr == null ? 'Not approved' : rp(s.approved_budget_idr), s.remaining_budget_idr == null ? '' : `remaining ${rp(s.remaining_budget_idr)}`)}
+        ${tile('Cost per finished video', s.cost_per_finished_video_idr == null ? 'n/a' : rp(s.cost_per_finished_video_idr), `${num(s.videos_finished)} finished of ${num(s.videos_total)}`)}
+      </div>
+      <div class="ct-card" style="margin:0 0 10px"><h4>Cost by provider (estimated usage)</h4>${hbars(s.by_provider, total)}</div>
+      <div class="ct-card" style="margin:0 0 10px"><h4>Visuals, narration and other</h4>${hbars(s.by_phase, total)}</div>
+      <div class="ct-card" style="margin:0 0 10px"><h4>Revenue and profitability</h4>
+        <div class="ct-row"><span class="lbl">Revenue</span><span>${revenueCell()}</span></div>
+        <div class="ct-row"><span class="lbl">Production profit / loss</span><span class="ct-note">not available until revenue is recorded</span></div>
+        <div class="ct-row"><span class="lbl">Revenue needed to recover production cost</span><span>${rp(total)}</span></div>
+        <div class="ct-note">Not monetized or no revenue data is shown as "not recorded", which is different from confirmed zero revenue.</div>
+      </div>
+      ${tech}
     </div>`;
+  }
+
+  function billingBlock(d) {
+    const bl = d.billing || [];
+    const byProv = {};
+    (d.series || []).forEach(s => (s.by_provider || []).forEach(p => { byProv[p.label] = (byProv[p.label] || 0) + p.idr; }));
+    if (!bl.length) return '<div class="ct-note">No verified provider figures recorded yet.</div>';
+    return bl.map(b => {
+      const ledger = byProv[b.label] || 0;
+      const verified = b.verified_net_usage_idr;
+      const gap = verified == null ? null : verified - ledger;
+      return `<div class="ct-card" style="margin:0 0 10px"><h4>${esc(b.label)}</h4>
+        <div class="ct-row"><span class="lbl">Verified net usage (account)</span><span>${verified == null ? 'not verified' : rp(verified)}</span></div>
+        <div class="ct-row"><span class="lbl">Ledger estimate (episodes)</span><span>${rp(ledger)}</span></div>
+        ${gap == null ? '' : `<div class="ct-row"><span class="lbl">Not yet allocated to episodes</span><span>${rp(gap)}</span></div>`}
+        ${b.balance_usd != null ? `<div class="ct-row"><span class="lbl">Prepaid balance (not an expense)</span><span>$${esc(b.balance_usd)}</span></div>` : ''}
+        ${b.reported_usage_usd != null ? `<div class="ct-row"><span class="lbl">Reported usage value (not an invoice)</span><span>$${esc(b.reported_usage_usd)}</span></div>` : ''}
+        <div class="ct-note">${esc(b.status)}. Verified figures come from the provider account; usage is priced at configured or quoted rates.</div></div>`;
+    }).join('') + `<div class="ct-card" style="margin:0 0 10px"><h4>Google TTS (Chirp 3 HD)</h4>
+        <div class="ct-row"><span class="lbl">Actual billed</span><span>Rp0 inside the 1M characters/month free tier</span></div>
+        <div class="ct-note">No Google Cloud billing has been imported yet. Gross usage is shown as a reference only.</div></div>`;
   }
 
   function costsHTML() {
     if (state.err) return `<div class="ct-empty">Could not load costs: ${esc(state.err)}</div>`;
     const d = state.data;
     if (!d) return '<div class="ct-empty">Loading…</div>';
-    const caps = d.caps || {};
-    const monthCap = caps.MAX_MONTHLY_BUDGET_IDR || 0;
-    const pctUsed = monthCap ? (d.spent_month_idr || 0) / monthCap * 100 : null;
-    const total = (d.episodes || []).reduce((a, e) => a + (e.total_idr || 0), 0);
+    if (d.empty) return `<div class="ct-empty">${esc(d.note || 'No data yet.')}</div>`;
+    const o = d.overview || {};
+    const snap = d.snapshot || {};
+    const series = (d.series || []).filter(s => s.series !== 'Unassigned');
+    const unassigned = (d.series || []).find(s => s.series === 'Unassigned');
     return `<div class="ct-wrap">
+      <div class="ct-note" style="margin-bottom:8px">Last production sync: <strong>${esc(wibStamp(snap.synced_at_wib))}</strong>
+        ${snap.stale ? '<span class="ct-chip warn">stale</span>' : ''}. ${esc(snap.note || '')}</div>
       <div class="ct-head">
-        ${tile('This month', rp(d.spent_month_idr), monthCap ? `of ${rp(monthCap)} ceiling (${d.month || ''})` : '', pctUsed)}
-        ${tile('All episodes', rp(total), `${(d.episodes || []).length} episode${(d.episodes || []).length === 1 ? '' : 's'}`)}
-        ${tile('Per-episode cap', rp(caps.MAX_JOB_COST_IDR), 'production ceiling, not a target')}
+        ${tile('Production cost', rp(o.production_estimated_idr), 'estimated from usage; research excluded', null)}
+        ${tile('Actual billed (verified)', rp(o.actual_billed_verified_idr), 'Higgsfield account net usage; not split by episode', null)}
+        ${tile('Unverified / estimated', rp(o.unverified_estimated_idr), 'no invoice matched to episodes yet', null)}
+        ${tile('Monthly budget', rp(d.month_estimated_idr), d.month_cap_idr ? `${pct(d.month_used_pct)} of ${rp(d.month_cap_idr)} (${esc(d.month)})` : '', d.month_used_pct)}
+        ${tile('Revenue', 'Not recorded', 'not zero: no revenue data', null)}
+        ${tile('Profit / loss', 'n/a', 'needs recorded revenue', null)}
       </div>
-      ${d.empty ? `<div class="ct-empty">${esc(d.note || 'No data yet.')}</div>` :
-        (d.episodes || []).map(e => episodeCard(e, caps)).join('')}
-      <div class="ct-note">Costs come from provider usage (tokens, characters, seconds, images) priced in config; rows marked est. had no usage report.
-        Data updated ${esc(String(d.db_updated_at || '').replace('T', ' ').slice(0, 16))} UTC.</div>
+      <div class="ct-card"><h3>Episodes</h3>
+        <div class="ct-src">One row per episode. EP003 groups the long-form and all three Shorts (EN and ID). Budgets are each job's approved cap; research costs are excluded.</div>
+        <div class="ct-tbl"><table>
+          <thead><tr><th>Episode</th><th>Videos (finished / total)</th><th>Production cost</th><th>Actual billed</th><th>Approved budget</th><th>Remaining</th><th>Production status</th><th>Publication (EN / ID)</th></tr></thead>
+          <tbody>${series.map(seriesRow).join('') || '<tr><td colspan="8" class="ct-note">No episodes yet.</td></tr>'}</tbody>
+        </table></div>
+        ${unassigned ? `<div class="ct-note" style="margin-top:8px">Not linked to an episode (audit only, included in production cost): ${rp(unassigned.production_estimated_idr)}.</div>` : ''}
+      </div>
+      <div class="ct-card"><h3>Provider reconciliation</h3>
+        <div class="ct-src">Verified account figures are not split by episode. Gaps are shown, not hidden. Top-ups and balances are not expenses.</div>
+        ${billingBlock(d)}
+      </div>
+      <details class="ct-tech"><summary>Technical details (all episodes)</summary>
+        <div class="ct-note">Research costs, historical and excluded from every total: ${rp(o.research_excluded_idr)}. Database records are kept for audit.</div>
+        <div class="ct-note">Google TTS free-quota usage and Higgsfield job IDs are listed per episode above. Raw API calls, tokens, model names and retry logs stay in the server logs.</div>
+      </details>
+      <div class="ct-note">Data read ${esc(String(d.db_updated_at || '').replace('T', ' ').slice(0, 16))} UTC. Live YouTube status is checked by the server and labelled with its own time.</div>
     </div>`;
   }
 
@@ -505,6 +563,7 @@ window.Tabs.content = (() => {
     root.innerHTML = `<style>${CSS}</style><div class="ct-wrap">${seg()}${body}</div>`;
     root.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => switchView(root, b.dataset.view)));
     root.querySelectorAll('.ct-ep>button').forEach(b => b.addEventListener('click', () => toggle(root, b.dataset.ep)));
+    root.querySelectorAll('tr.ct-ep-row').forEach(tr => tr.addEventListener('click', () => toggle(root, tr.dataset.ep)));
     root.querySelectorAll('[data-ypp-toggle]').forEach(b => b.addEventListener('click', () => {
       state.ypOpen = state.ypOpen || {};
       state.ypOpen[b.dataset.yppToggle] = !state.ypOpen[b.dataset.yppToggle];
@@ -558,15 +617,9 @@ window.Tabs.content = (() => {
     if (view === 'analytics' && !state.an) await loadAnalytics(root);
   }
 
-  async function toggle(root, code) {
+  function toggle(root, code) {
     state.open = state.open === code ? null : code;
     render(root);
-    if (state.open && !state.detail[code]) {
-      try {
-        state.detail[code] = await U.fetchJSON('/api/content-tracker/episode?code=' + encodeURIComponent(code));
-      } catch (e) { state.detail[code] = null; }
-      render(root);
-    }
   }
 
   async function loadAnalytics(root) {

@@ -155,26 +155,92 @@ def publications(conn, code: str | None = None) -> list[dict]:
              'studio': f'https://studio.youtube.com/video/{r["video_id"]}/edit' if r['video_id'] else None} for r in rows]
 
 
+def _usd_idr() -> float:
+    """USD to IDR rate used to show verified USD account totals in rupiah (read from token.env; never printed)."""
+    try:
+        for line in TOKEN_ENV.read_text(encoding='utf-8').splitlines():
+            k, _, v = line.partition('=')
+            if k.strip() == 'USD_IDR_RATE' and v.strip():
+                return float(v.strip().strip('"\''))
+    except (OSError, ValueError):
+        pass
+    return 16500.0
+
+
+def _billing(conn) -> list[dict]:
+    try:
+        return [dict(r) for r in conn.execute('SELECT provider, kind, amount_usd, as_of, source, note FROM provider_billing '
+                                              'ORDER BY id').fetchall()]
+    except sqlite3.Error:
+        return []          # snapshot from before the billing table: shown as no verified invoice
+
+
+def _live_privacy(video_ids: list[str]) -> dict:
+    """Latest privacy status per video from the VPS analytics (YouTube Data API, read-only). Older than 36 h -> stale."""
+    out = {}
+    ac = _analytics_conn()
+    if ac is None:
+        return {'note': 'YouTube status not available on this server yet.', 'videos': out}
+    try:
+        for vid in video_ids:
+            r = ac.execute('SELECT privacy, taken_at FROM yt_stats WHERE video_id=? ORDER BY taken_at DESC LIMIT 1',
+                           (vid,)).fetchone()
+            if r:
+                try:
+                    age = datetime.now(timezone.utc) - datetime.fromisoformat(r['taken_at'])
+                except (TypeError, ValueError):
+                    age = None
+                out[vid] = {'privacy': r['privacy'], 'taken_at': r['taken_at'],
+                            'stale': age is None or age > timedelta(hours=36)}
+    except sqlite3.Error:
+        return {'note': 'YouTube status could not be read.', 'videos': out}
+    finally:
+        ac.close()
+    return {'note': None, 'videos': out}
+
+
+def _series_title(series: str, units: list[str]) -> str | None:
+    """English title from the episode plan (episodes/<CODE>/plan.json) of the first unit that has one."""
+    for code in (units or []) + [series]:
+        if not code or code == 'Unassigned':
+            continue
+        p = REPO / 'episodes' / code / 'plan.json'
+        try:
+            title = json.loads(p.read_text(encoding='utf-8')).get('title') or {}
+            if title.get('en'):
+                return title['en']
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def summary(conn) -> dict:
-    rows = conn.execute(_EVENTS + ' ORDER BY u.id').fetchall()
-    episodes = {}
-    for r in rows:
-        episodes.setdefault(r['episode'], []).append(r)
-    jobs = conn.execute("SELECT COALESCE(episode_code,'Unassigned') AS episode, id, state, updated_at "
-                        "FROM job ORDER BY id").fetchall()
-    job_map = {}
-    for j in jobs:
-        job_map.setdefault(j['episode'], []).append({'id': j['id'], 'state': j['state'], 'updated_at': j['updated_at']})
-    out = []
-    for ep in sorted(set(episodes) | set(job_map)):
-        agg = _aggregate(episodes.get(ep, []))
-        agg['by_stage_model'] = agg['by_stage_model'][:6]
-        out.append({'episode': ep, 'jobs': job_map.get(ep, []), 'publications': publications(conn, ep), **agg})
-    month = datetime.now(timezone.utc).strftime('%Y-%m')
-    spent_month = sum(float(r['cost_idr'] or 0) for r in rows if (r['created_at'] or '').startswith(month))
+    from cost_ledger import build, series_of
+    usage = [dict(r) for r in conn.execute(_EVENTS + ' ORDER BY u.id').fetchall()]
+    jobs = [dict(j) for j in conn.execute('SELECT id, COALESCE(episode_code,\'Unassigned\') AS episode_code, state, '
+                                          'budget_cap_idr FROM job ORDER BY id').fetchall()]
+    pubs = publications(conn)
+    vids = [p['video_id'] for p in pubs if p.get('video_id')]
+    live = _live_privacy(vids)
+    for p in pubs:
+        lp = live['videos'].get(p.get('video_id'))
+        p['privacy_live'] = lp['privacy'] if lp else None
+        p['privacy_live_at'] = _wib(lp['taken_at']) if lp else None
+        p['privacy_live_stale'] = lp['stale'] if lp else None
+    pubs_by_series = {}
+    for p in pubs:
+        pubs_by_series.setdefault(series_of(p['episode']), []).append(p)
+    db_updated = datetime.fromtimestamp(DB_PATH.stat().st_mtime, timezone.utc).isoformat()
     caps = _caps()
-    return {'episodes': out, 'month': month, 'spent_month_idr': round(spent_month, 2),
-            'caps': caps, 'db_updated_at': datetime.fromtimestamp(DB_PATH.stat().st_mtime, timezone.utc).isoformat()}
+    data = build(usage, jobs, _billing(conn), pubs_by_series, live, caps, _usd_idr(),
+                 db_updated_at=db_updated)
+    for s in data['series']:
+        s['title'] = _series_title(s['series'], s.get('units') or [])
+    data['caps'] = caps
+    data['spent_month_idr'] = data['month_estimated_idr']
+    data['db_updated_at'] = db_updated
+    data['live_privacy_checked_note'] = live.get('note')
+    return data
 
 
 def episode(conn, code: str) -> dict:
