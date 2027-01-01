@@ -351,7 +351,7 @@ window.Tabs.content = (() => {
     return `<div class="ct-req">
       <div><div class="lbl">${esc(r.label)}${tag}</div><div class="sub">Target ${num(r.target)} | Remaining gap ${r.gap == null ? '-' : num(Math.round(r.gap))}
         | Source as of ${esc(String(r.as_of || '-').slice(0, 16).replace('T', ' '))}</div></div>
-      <div><div>${r.current == null ? waiting : num(Math.round(r.current))} of ${num(r.target)} (${r.progress_pct == null ? '-' : r.progress_pct + '%'})</div>${bar}
+      <div><div>${r.current == null ? `${waiting} <span class="ct-note">(target ${num(r.target)})</span>` : `${num(Math.round(r.current))} of ${num(r.target)} (${r.progress_pct == null ? '-' : r.progress_pct + '%'})`}</div>${bar}
         <div class="sub">${fc}. Last sync ${esc(String(r.last_sync || '-').slice(0, 16).replace('T', ' '))}</div></div>
     </div>`;
   }
@@ -596,6 +596,7 @@ window.Tabs.content = (() => {
       state.detail = {};
     } catch (e) { state.err = e.message || String(e); }
     render(root);
+    if (state.view === 'analytics') await loadAnalytics(root);
   }
 
   return { load };
