@@ -190,7 +190,7 @@ window.Tabs.content = (() => {
       return `<div class="ct-card" style="margin:0 0 10px"><h4>${esc(b.label)}</h4>
         <div class="ct-row"><span class="lbl">Verified net usage (account)</span><span>${verified == null ? 'not verified' : rp(verified)}</span></div>
         <div class="ct-row"><span class="lbl">Ledger estimate (episodes)</span><span>${rp(ledger)}</span></div>
-        ${gap == null ? '' : `<div class="ct-row"><span class="lbl">Not yet allocated to episodes</span><span>${rp(gap)}</span></div>`}
+        ${gap == null ? '' : `<div class="ct-row"><span class="lbl">Unreconciled difference (not allocated to episodes, not added to cost)</span><span>${rp(gap)}</span></div>`}
         ${b.balance_usd != null ? `<div class="ct-row"><span class="lbl">Prepaid balance (not an expense)</span><span>$${esc(b.balance_usd)}</span></div>` : ''}
         ${b.reported_usage_usd != null ? `<div class="ct-row"><span class="lbl">Reported usage value (not an invoice)</span><span>$${esc(b.reported_usage_usd)}</span></div>` : ''}
         <div class="ct-note">${esc(b.status)}. Verified figures come from the provider account; usage is priced at configured or quoted rates.</div></div>`;

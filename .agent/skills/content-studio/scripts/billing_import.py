@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import schema  # noqa: E402
 
 PROVIDERS = {'higgsfield', 'google-tts', 'elevenlabs'}
-KINDS = {'gross_usage_usd', 'discount_usd', 'net_usage_usd', 'balance_usd', 'top_up_usd', 'reported_usage_usd', 'invoice_usd'}
+KINDS = {'gross_usage_usd', 'discount_usd', 'net_usage_usd', 'balance_usd', 'top_up_usd', 'reported_usage_usd', 'invoice_usd',
+         'free_chars_remaining'}   # free_chars_remaining: characters left in this month's free tier, read from the Google console
 NOT_EXPENSES = {'balance_usd', 'top_up_usd'}          # prepaid balances are stored, never counted as production cost
 
 

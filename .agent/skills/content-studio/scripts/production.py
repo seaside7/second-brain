@@ -23,6 +23,7 @@ from pathlib import Path
 
 import artifacts
 import budget
+import free_quota as FQ
 import config
 import episode_import
 import gate
@@ -294,8 +295,10 @@ def _asset(conn, key):
 
 
 def paid_asset(conn, job_id: int, *, kind: str, provider: str, model: str, params: dict, path: Path,
-               est_idr: float, produce, units_of) -> Path:
-    """Reuse a done asset with the same (provider, model, params); otherwise reserve, produce, settle."""
+               est_idr: float, produce, units_of, free_chars: int = 0) -> Path:
+    """Reuse a done asset with the same (provider, model, params); otherwise reserve, produce, settle.
+    free_chars > 0 (Google TTS only): reserve Rp0 when a verified free quota covers the characters; otherwise the
+    applicable paid rate is reserved as usual."""
     key = _h(provider, model, params)
     row = _asset(conn, key)
     if row and row['status'] == 'done' and row['path'] and Path(row['path']).exists():
@@ -307,19 +310,31 @@ def paid_asset(conn, job_id: int, *, kind: str, provider: str, model: str, param
                                                         str(path), 'pending', ts, ts))
     cap_row = conn.execute('SELECT budget_cap_idr FROM job WHERE id=?', (job_id,)).fetchone()
     job_cap = float(cap_row[0]) if cap_row and cap_row[0] else config.get_float('PILOT_BUDGET_IDR')
-    res = budget.reserve(conn, provider=provider, amount_idr=est_idr, job_id=job_id, job_cap_idr=job_cap)
+    free_rid = FQ.reserve(conn, job_id, free_chars) if free_chars else None
+    res = None if free_rid else budget.reserve(conn, provider=provider, amount_idr=est_idr, job_id=job_id, job_cap_idr=job_cap)
     try:
         data, meta = produce(key)
     except Exception:
-        budget.release(conn, res)
+        if free_rid:
+            FQ.release(conn, free_rid)
+        else:
+            budget.release(conn, res)
         conn.execute("UPDATE asset SET status='failed', updated_at=? WHERE cache_key=?", (now(), key))
         raise
     path.write_bytes(data)
     units, usd = units_of(meta)
-    idr = budget.usd_to_idr(usd)
-    budget.settle(conn, res, idr)
-    budget.record_usage(conn, provider=provider, model=model, units=units, cost_usd=usd, kind='actual',
-                        job_id=job_id, stage=kind)
+    if free_rid:
+        # covered by the verified free quota: actual cost Rp0, gross value kept in the usage record
+        idr = 0.0
+        budget.record_usage(conn, provider=provider, model=model,
+                            units={**units, 'gross_idr': round(budget.usd_to_idr(usd), 2), 'free_reservation': free_rid},
+                            cost_usd=0.0, kind='actual', job_id=job_id, stage=kind)
+        FQ.settle(conn, free_rid)
+    else:
+        idr = budget.usd_to_idr(usd)
+        budget.settle(conn, res, idr)
+        budget.record_usage(conn, provider=provider, model=model, units=units, cost_usd=usd, kind='actual',
+                            job_id=job_id, stage=kind)
     conn.execute("UPDATE asset SET status='done', path=?, remote_url=?, request_id=?, cost_idr=?, updated_at=? "
                  "WHERE cache_key=?", (str(path), meta.get('url'), meta.get('request_id'), idr, now(), key))
     return path
@@ -419,7 +434,8 @@ def tts_asset(conn, job_id, voice_key: str, lang: str, provider: str, paras: lis
         params = {'voice': vid, 'model': model, 'text': text, 'prev': prev_t, 'next': next_t}
     return paid_asset(conn, job_id, kind='tts_preview', provider='google-tts' if provider == 'google' else 'elevenlabs',
                       model=model, params=params, path=out_dir / f'{voice_key}_p{i + 1}.{ext}',
-                      est_idr=budget.usd_to_idr(usd) * 1.2 + 1, produce=produce, units_of=units_of)
+                      est_idr=budget.usd_to_idr(usd) * 1.2 + 1, produce=produce, units_of=units_of,
+                      free_chars=len(text) if provider == 'google' else 0)
 
 
 # ── render + deliver ─────────────────────────────────────────────────────

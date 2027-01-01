@@ -199,6 +199,26 @@ def _live_privacy(video_ids: list[str]) -> dict:
     return {'note': None, 'videos': out}
 
 
+def _doc_titles(conn) -> dict:
+    """English title from the approved episode Doc, read from the latest script artifact of each episode."""
+    from cost_ledger import series_of
+    out = {}
+    try:
+        rows = conn.execute("SELECT a.content, j.episode_code FROM artifact a JOIN job j ON j.id = a.job_id "
+                            "WHERE a.kind='script' ORDER BY a.id").fetchall()
+    except sqlite3.Error:
+        return out
+    for content, code in rows:
+        try:
+            d = json.loads(content)
+            en = (d.get('languages') or {}).get('en', {}).get('title')
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if en and code:
+            out[series_of(code)] = en          # later rows overwrite: the latest approved Doc version wins
+    return out
+
+
 def _series_title(series: str, units: list[str]) -> str | None:
     """English title from the episode plan (episodes/<CODE>/plan.json) of the first unit that has one."""
     for code in (units or []) + [series]:
@@ -234,8 +254,9 @@ def summary(conn) -> dict:
     caps = _caps()
     data = build(usage, jobs, _billing(conn), pubs_by_series, live, caps, _usd_idr(),
                  db_updated_at=db_updated)
+    docs = _doc_titles(conn)
     for s in data['series']:
-        s['title'] = _series_title(s['series'], s.get('units') or [])
+        s['title'] = _series_title(s['series'], s.get('units') or []) or docs.get(s['series'])
     data['caps'] = caps
     data['spent_month_idr'] = data['month_estimated_idr']
     data['db_updated_at'] = db_updated

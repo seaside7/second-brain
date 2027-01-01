@@ -338,6 +338,14 @@ CREATE TABLE IF NOT EXISTS provider_billing (   -- verified provider account fig
     created_at  TEXT NOT NULL,
     UNIQUE (provider, kind, as_of)
 );
+CREATE TABLE IF NOT EXISTS tts_free_reservation (   -- Google TTS characters reserved at Rp0 against a verified free quota
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER,
+    chars       INTEGER NOT NULL,
+    status      TEXT NOT NULL,           -- reserved / settled / released
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 """
 
 

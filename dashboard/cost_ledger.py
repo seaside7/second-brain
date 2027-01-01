@@ -86,6 +86,14 @@ def classify(usage_rows: list[dict]) -> dict:
         row = {'row': r, 'phase': PHASE_OF.get(stage, 'Other'), 'provider': r['provider'] or 'unknown', 'gross_idr': idr}
         if stage in RESEARCH_STAGES:
             row.update(category='research_excluded', billable_idr=0.0, free_gross_idr=0.0, free_chars=0)
+        elif r['provider'] == GOOGLE_PROVIDER and 'gross_idr' in _units(r['units_json']):
+            # verified free-quota call: actual cost is the stored cost (Rp0); the gross value is kept for reference
+            chars = int(_units(r['units_json']).get('characters', 0) or 0)
+            gross = float(_units(r['units_json'])['gross_idr'] or 0)
+            row.update(gross_idr=gross, category='free_quota' if float(r['cost_idr'] or 0) == 0 else 'estimated_usage',
+                       free_chars=chars if float(r['cost_idr'] or 0) == 0 else 0,
+                       free_gross_idr=gross if float(r['cost_idr'] or 0) == 0 else 0.0,
+                       billable_idr=float(r['cost_idr'] or 0))
         elif r['provider'] == GOOGLE_PROVIDER:
             chars = int(_units(r['units_json']).get('characters', 0) or 0)
             before = used_chars_before.get(month, 0)
@@ -206,9 +214,18 @@ def build(usage_rows, jobs, billing, pubs_by_series, live_privacy, caps, usd_idr
         v = verified.setdefault(prov, {'provider': prov, 'label': PROVIDER_LABEL.get(prov, prov), 'entries': []})
         v['entries'].append({'kind': b['kind'], 'amount_usd': b['amount_usd'], 'as_of': b['as_of'],
                              'source': b['source'], 'note': b['note']})
+    ledger_by_label = {}
+    for s in out:
+        for p_ in s['by_provider']:
+            ledger_by_label[p_['label']] = ledger_by_label.get(p_['label'], 0.0) + p_['idr']
     for v in verified.values():
         net = [e for e in v['entries'] if e['kind'] == 'net_usage_usd']
         v['verified_net_usage_idr'] = round(net[-1]['amount_usd'] * usd_idr, 2) if net else None
+        # unreconciled: verified account usage minus what the ledger could attribute. Kept as one figure, never
+        # allocated to episodes and never added to production cost.
+        v['ledger_estimate_idr'] = round(ledger_by_label.get(v['label'], 0.0), 2)
+        v['unreconciled_idr'] = (round(v['verified_net_usage_idr'] - v['ledger_estimate_idr'], 2)
+                                 if v['verified_net_usage_idr'] is not None else None)
         bal = [e for e in v['entries'] if e['kind'] == 'balance_usd']
         v['balance_usd'] = bal[-1]['amount_usd'] if bal else None
         rep = [e for e in v['entries'] if e['kind'] == 'reported_usage_usd']
@@ -225,6 +242,7 @@ def build(usage_rows, jobs, billing, pubs_by_series, live_privacy, caps, usd_idr
         'overview': {
             'production_estimated_idr': est_total,
             'actual_billed_verified_idr': round(sum(v['verified_net_usage_idr'] or 0 for v in verified.values()), 2),
+            'unreconciled_idr': round(sum(v['unreconciled_idr'] or 0 for v in verified.values()), 2),
             'unverified_estimated_idr': est_total,
             'free_quota_gross_idr': free_total,
             'research_excluded_idr': round(research_total, 2),

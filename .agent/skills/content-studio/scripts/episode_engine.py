@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import artifacts
+import free_quota as FQ
 import llm
 import budget
 import config
@@ -197,13 +198,13 @@ def estimate(conn, plan: dict, script: dict, reuse: list[dict]) -> list[dict]:
     provider = plan.get('tts', {}).get('provider', 'elevenlabs')
     chars = sum(len(p) for lang in LANGS for p in script['languages'][lang]['narration'])
     if provider == 'google':
-        # Chirp 3 HD: $30 per million characters after the free monthly tier (1M chars per calendar month)
-        free = config.get_int('GOOGLE_TTS_FREE_CHARS_MONTH')
-        used = google_chars_used_this_month(conn)
-        billable = max(0, used + chars - free)
+        # Chirp 3 HD at list price, except characters covered by a VERIFIED remaining free quota (free_quota.py).
+        # Without a verified figure nothing is assumed free: the whole narration is priced at the paid rate.
+        covered = min(chars, FQ.available(conn))
+        billable = chars - covered
         narr_usd = billable * config.get_float('GOOGLE_TTS_USD_PER_1M_CHARS') / 1e6
-        narr_label = (f'Google Chirp 3 HD narration EN + ID ({chars} chars; free tier {free:,}/month, '
-                      f'{used:,} already used this month; billable {billable:,})')
+        narr_label = (f'Google Chirp 3 HD narration EN + ID ({chars} chars; verified free characters {covered:,} '
+                      f'at Rp0; billable at list price {billable:,})')
     else:
         narr_usd = chars * config.get_float('ELEVENLABS_USD_PER_1K_CREDITS') / 1000
         narr_label = f'ElevenLabs narration, all paragraphs EN + ID ({chars} credits)'

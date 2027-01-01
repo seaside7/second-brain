@@ -152,3 +152,17 @@ class Unassigned(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UnreconciledGap(unittest.TestCase):
+    def test_provider_gap_is_reported_once_and_never_added_to_production(self):
+        billing = [{'provider': 'higgsfield', 'kind': 'net_usage_usd', 'amount_usd': 12.84, 'as_of': '2027-01-01',
+                    'source': 'owner', 'note': ''}]
+        d = build([usage(1, 'EP002', 'image', 'higgsfield', 330)], [job(8, 'EP002', 'APPROVED_FOR_PUBLICATION', 30000)],
+                  billing)
+        hig = d['billing'][0]
+        self.assertEqual(hig['ledger_estimate_idr'], 330)
+        self.assertEqual(hig['unreconciled_idr'], round(12.84 * 16500 - 330, 2))
+        self.assertEqual(d['overview']['unreconciled_idr'], hig['unreconciled_idr'])
+        self.assertEqual(d['overview']['production_estimated_idr'], 330)   # the gap is not added to production
+        self.assertEqual(d['series'][0]['production_estimated_idr'], 330)  # nor distributed to episodes
