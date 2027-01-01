@@ -215,7 +215,7 @@ def _series_title(series: str, units: list[str]) -> str | None:
 
 
 def summary(conn) -> dict:
-    from cost_ledger import build, series_of
+    from cost_ledger import build, series_of, _wib
     usage = [dict(r) for r in conn.execute(_EVENTS + ' ORDER BY u.id').fetchall()]
     jobs = [dict(j) for j in conn.execute('SELECT id, COALESCE(episode_code,\'Unassigned\') AS episode_code, state, '
                                           'budget_cap_idr FROM job ORDER BY id').fetchall()]
