@@ -193,7 +193,7 @@ def episode(conn, code: str) -> dict:
 
 
 YPP_DEFAULTS = {'YPP_SUBSCRIBERS_MIN': 1000.0, 'YPP_WATCH_HOURS_MIN': 4000.0, 'YPP_WATCH_WINDOW_DAYS': 365.0,
-                'YPP_POLICY_LABEL': 'Current published thresholds (to confirm for Feb 2027 policy)'}
+                'YPP_POLICY_LABEL': 'Current published thresholds (checked 2026-12-31)'}
 MANUAL_LABELS = {'qualified_views': 'Qualified views (Earn tab)', 'watch_hours_12m': 'Watch hours, 12 months (Earn tab)',
                  'subscribers': 'Subscribers (YouTube Studio)'}
 ANALYTICS_LIVE = ('uploaded', 'verified')

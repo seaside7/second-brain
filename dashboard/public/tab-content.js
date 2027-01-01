@@ -275,8 +275,8 @@ window.Tabs.content = (() => {
       ${manRow('subscribers', subsMin, v => num(v))}
       ${manRow('watch_hours_12m', hoursMin, v => num(v) + ' h')}
       <div class="ct-src" style="margin-top:8px">Owner-entered figures from YouTube Studio, with the date shown there. These are the figures to rely on.</div>
-      <div class="ct-row" style="margin-top:8px"><span class="lbl">API watch time, last ${esc(cfg.window_days || 365)} days (approximate)</span><span>${api.estimatedMinutesWatched == null ? 'n/a' : hours(api.estimatedMinutesWatched)}</span></div>
-      <div class="ct-row"><span class="lbl">API subscribers gained / lost, same window</span><span>${api.subscribersGained == null ? 'n/a' : num(api.subscribersGained) + ' / ' + num(api.subscribersLost)}</span></div>
+      <div class="ct-row" style="margin-top:8px"><span class="lbl">API watch time, last ${esc(cfg.window_days || 365)} days (approximate)</span><span>${!y.start || api.estimatedMinutesWatched == null ? waiting : hours(api.estimatedMinutesWatched)}</span></div>
+      <div class="ct-row"><span class="lbl">API subscribers gained / lost, same window</span><span>${!y.start || api.subscribersGained == null ? waiting : num(api.subscribersGained) + ' / ' + num(api.subscribersLost)}</span></div>
       <div class="ct-note">API figures are not the official YPP numbers and are not converted into a progress percentage.</div>
     </div>`;
   }
